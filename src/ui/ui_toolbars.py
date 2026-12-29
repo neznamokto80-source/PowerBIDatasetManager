@@ -157,6 +157,18 @@ class UIToolbars:
         layout.addWidget(copy_excel_btn)
         self.main.action_buttons.append(copy_excel_btn)
 
+        # Кнопка "Документация"
+        docs_btn = create_button(
+            "Документация",
+            tooltip="Создать документацию (Markdown, HTML) из шаблона .pbit",
+            callback=lambda: self.main.show_pbit_documentation(),
+            style="secondary",
+            fixed_height=36,
+            icon=self._icon('report'),
+        )
+        layout.addWidget(docs_btn)
+        self.main.action_buttons.append(docs_btn)
+
         # Кнопка "Справка"
         help_btn = create_button(
             "Справка",

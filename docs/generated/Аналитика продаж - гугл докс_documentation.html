@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Документация Power BI: Аналитика продаж - гугл докс</title>
+<style>
+:root { --bg:#F5F7FA; --surface:#FFFFFF; --surface2:#EDF2F7; --text:#172033;
+  --muted:#64748B; --accent:#0891B2; --border:#CBD2DC; --ok:#059669; --warn:#D97706; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text);
+  font-family:"Segoe UI", "DejaVu Sans", Arial, sans-serif; font-size:14px; line-height:1.5; }
+.layout { display:flex; min-height:100vh; }
+nav { width:250px; flex:0 0 250px; background:#FFFFFF; border-right:1px solid var(--border);
+  padding:18px 14px; position:sticky; top:0; max-height:100vh; overflow:auto; }
+nav h2 { font-size:15px; margin:0 0 10px; color:var(--accent); }
+nav a { display:block; padding:5px 8px; color:var(--text); text-decoration:none;
+  border-radius:6px; font-size:13px; }
+nav a:hover { background:var(--surface2); color:var(--accent); }
+main { flex:1; padding:24px 32px 48px; max-width:1500px; }
+h1 { margin:0 0 6px; font-size:26px; }
+h2 { font-size:20px; margin:30px 0 12px; padding-bottom:6px;
+  border-bottom:2px solid var(--accent); color:var(--text); }
+h3 { font-size:16px; margin:20px 0 8px; color:var(--accent); }
+h4 { font-size:14px; margin:14px 0 6px; }
+.lead { color:var(--muted); margin:0 0 16px; }
+.meta { color:var(--muted); font-size:13px; margin:0 0 18px; }
+.meta code { background:var(--surface2); padding:1px 5px; border-radius:4px; }
+.cards { display:flex; flex-wrap:wrap; gap:10px; margin:12px 0 18px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  padding:12px 16px; min-width:130px; }
+.card .value { font-size:22px; font-weight:600; color:var(--accent); }
+.card .label { color:var(--muted); font-size:12px; }
+table { border-collapse:collapse; width:100%; margin:8px 0 16px; background:var(--surface);
+  border:1px solid var(--border); border-radius:8px; overflow:hidden; font-size:13px; }
+th { background:#0B1220; color:#06B6D4; text-align:left; padding:8px 10px; font-weight:600; }
+td { padding:7px 10px; border-top:1px solid var(--border); vertical-align:top; }
+tr:nth-child(even) td { background:#F8FAFC; }
+code { background:var(--surface2); color:#B45309; padding:1px 5px; border-radius:4px;
+  font-family:Consolas, "DejaVu Sans Mono", monospace; font-size:12px; }
+pre { background:#0B1220; color:#F1F5F9; padding:12px 14px; border-radius:8px;
+  overflow:auto; font-family:Consolas, "DejaVu Sans Mono", monospace; font-size:12.5px;
+  white-space:pre-wrap; word-break:break-word; }
+pre code { background:transparent; color:inherit; padding:0; }
+.block { background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  padding:14px 16px; margin:10px 0 16px; }
+.badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px;
+  background:#E0F2FE; color:#0369A1; margin-left:6px; }
+.badge.hidden { background:#E2E8F0; color:#475569; }
+.badge.warn { background:#FEF3C7; color:#92400E; }
+.muted { color:var(--muted); }
+ul { margin:6px 0 12px; padding-left:22px; }
+a { color:var(--accent); }
+@media (max-width:900px) { .layout { display:block; } nav { width:auto; position:static;
+  max-height:none; border-right:none; border-bottom:1px solid var(--border); } main { padding:16px; } }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+<h2>Документация</h2>
+<a href="#top">Аналитика продаж - гугл докс</a>
+<a href="#tables">Таблицы и столбцы</a><a href="#measures">Меры</a><a href="#relationships">Связи</a><a href="#sources">Источники данных</a><a href="#queries">Запросы и скрипты</a><a href="#report">Отчёт</a><a href="#lineage">Lineage</a>
+</nav>
+<main id="top">
+<h1>Документация Power BI: Аналитика продаж - гугл докс</h1>
+<p class="meta">Файл: <code>D:/temp/Аналитика продаж - гугл докс.pbit</code> · Дата: 29.12.2026 18:08:21 · Версия модели: 1600 · Культура: ru-RU</p>
+<div class="cards"><div class="card"><div class="value">9</div><div class="label">Таблицы</div></div><div class="card"><div class="value">27</div><div class="label">Столбцы</div></div><div class="card"><div class="value">11</div><div class="label">Меры</div></div><div class="card"><div class="value">7</div><div class="label">Связи</div></div><div class="card"><div class="value">0</div><div class="label">Источники</div></div><div class="card"><div class="value">9</div><div class="label">Запросы</div></div><div class="card"><div class="value">3</div><div class="label">Страницы</div></div><div class="card"><div class="value">22</div><div class="label">Визуалы</div></div></div>
+<h2 id="tables">Таблицы и столбцы</h2>
+<h3 id="table-S1">S1 — Продажи</h3>
+<p class="muted">Столбцов: 11 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A1</code></td><td>Order_ID</td><td>Целое число</td><td>0</td><td>—</td></tr><tr><td><code>A2</code></td><td>Приоритет</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A3</code></td><td>Количество</td><td>Целое число</td><td>0</td><td>—</td></tr><tr><td><code>A4</code></td><td>Выручка</td><td>Десятичное число</td><td>—</td><td>—</td></tr><tr><td><code>A5</code></td><td>Метод доставки</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A6</code></td><td>Прибыль</td><td>Десятичное число</td><td>—</td><td>—</td></tr><tr><td><code>A7</code></td><td>Покупатель</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A8</code></td><td>Регион</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A9</code></td><td>Продукт</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A10</code></td><td>Упаковка продукта</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A11</code></td><td>logical_cost</td><td>Вычисляемый столбец</td><td>0</td><td>—</td></tr></tbody></table>
+<div class="block"><b>logical_cost</b><pre><code class="dax">RELATED(&#x27;СПР_стоимость_доставки&#x27;[Стоимость доставки])</code></pre><p class="muted">Зависимости: СПР_стоимость_доставки[Стоимость доставки]</p></div>
+<h3 id="table-S2">S2 — СПР_даты_заказа</h3>
+<p class="muted">Столбцов: 2 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A12</code></td><td>Order_ID</td><td>Целое число</td><td>0</td><td>—</td></tr><tr><td><code>A13</code></td><td>Дата</td><td>Дата/время</td><td>Long Date</td><td>—</td></tr></tbody></table>
+<h3 id="table-S3">S3 — СПР_Менеджеры</h3>
+<p class="muted">Столбцов: 2 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A14</code></td><td>Регион</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A15</code></td><td>Менеджер</td><td>Строка</td><td>—</td><td>—</td></tr></tbody></table>
+<h3 id="table-S4">S4 — СПР_покупатели</h3>
+<p class="muted">Столбцов: 2 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A16</code></td><td>Покупатель</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A17</code></td><td>Сегмент покупателя</td><td>Строка</td><td>—</td><td>—</td></tr></tbody></table>
+<h3 id="table-S5">S5 — СПР_продукты</h3>
+<p class="muted">Столбцов: 3 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A18</code></td><td>Категория продукта</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A19</code></td><td>Подкатегория продукта</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A20</code></td><td>Продукт</td><td>Строка</td><td>—</td><td>—</td></tr></tbody></table>
+<h3 id="table-S6">S6 — СПР_стоимость_доставки</h3>
+<p class="muted">Столбцов: 2 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A21</code></td><td>Метод доставки</td><td>Строка</td><td>—</td><td>—</td></tr><tr><td><code>A22</code></td><td>Стоимость доставки</td><td>Целое число</td><td>0</td><td>—</td></tr></tbody></table>
+<h3 id="table-S7">S7 — calendar</h3>
+<p class="muted">Столбцов: 1 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A23</code></td><td>Date</td><td>Столбец вычисляемой таблицы</td><td>General Date</td><td>—</td></tr></tbody></table>
+<h3 id="table-S8">S8 — Measure</h3>
+<p class="muted">Столбцов: 0 · мер: 11 · иерархий: 0</p>
+<p class="muted">(нет данных)</p>
+<h3 id="table-S9">S9 — Параметр</h3>
+<p class="muted">Столбцов: 4 · мер: 0 · иерархий: 0</p>
+<table><thead><tr><th>ID</th><th>Столбец</th><th>Тип</th><th>Формат</th><th>Описание</th></tr></thead><tbody><tr><td><code>A24</code></td><td>Параметр</td><td>Столбец вычисляемой таблицы</td><td>—</td><td>—</td></tr><tr><td><code>A25</code></td><td>Поля: Параметр<span class="badge hidden">скрыт</span></td><td>Столбец вычисляемой таблицы</td><td>—</td><td>—</td></tr><tr><td><code>A26</code></td><td>Заказ Параметр<span class="badge hidden">скрыт</span></td><td>Столбец вычисляемой таблицы</td><td>0</td><td>—</td></tr><tr><td><code>A27</code></td><td>Value4</td><td>Столбец вычисляемой таблицы</td><td>—</td><td>—</td></tr></tbody></table>
+<h2 id="measures">Меры</h2>
+<table><thead><tr><th>ID</th><th>Мера</th><th>Таблица</th><th>Формат</th><th>Зависимости</th></tr></thead><tbody><tr><td><code>M1</code></td><td><b>Выручка</b></td><td>Measure</td><td>—</td><td>Продажи[Выручка]</td></tr><tr><td><code>M2</code></td><td><b>Прибыль</b></td><td>Measure</td><td>—</td><td>Продажи[Прибыль]</td></tr><tr><td><code>M3</code></td><td><b>АКБ</b></td><td>Measure</td><td>0</td><td>Продажи[Покупатель]</td></tr><tr><td><code>M4</code></td><td><b>Средний чек</b></td><td>Measure</td><td>—</td><td>Продажи[Выручка], Продажи[Order_ID]</td></tr><tr><td><code>M5</code></td><td><b>Рентабельность</b></td><td>Measure</td><td>0.00%;-0.00%;0.00%</td><td>Продажи[Прибыль], Продажи[Выручка]</td></tr><tr><td><code>M6</code></td><td><b>Затраты на логистику</b></td><td>Measure</td><td>0</td><td>Продажи[logical_cost]</td></tr><tr><td><code>M7</code></td><td><b>название</b></td><td>Measure</td><td>—</td><td>Параметр[Value4]</td></tr><tr><td><code>M8</code></td><td><b>Процент логистики от выручки</b></td><td>Measure</td><td>—</td><td>Measure[Затраты на логистику], Measure[Выручка]</td></tr><tr><td><code>M9</code></td><td><b>max_date</b></td><td>Measure</td><td>dd.mm.yyyy</td><td>calendar[Date]</td></tr><tr><td><code>M10</code></td><td><b>max_date-3m</b></td><td>Measure</td><td>dd.mm.yyyy</td><td>max_date</td></tr><tr><td><code>M11</code></td><td><b>last_order_date</b></td><td>Measure</td><td>General Date</td><td>СПР_покупатели[Покупатель], Продажи[Покупатель], СПР_даты_заказа[Дата], max_date-3m</td></tr></tbody></table>
+<div class="block" id="measure-M1"><h4>M1 — Выручка</h4><p class="muted">Таблица: Measure</p><pre><code class="dax">SUM(&#x27;Продажи&#x27;[Выручка])</code></pre><p class="muted">Зависимости: Продажи[Выручка]</p></div>
+<div class="block" id="measure-M2"><h4>M2 — Прибыль</h4><p class="muted">Таблица: Measure</p><pre><code class="dax">SUM(&#x27;Продажи&#x27;[Прибыль])</code></pre><p class="muted">Зависимости: Продажи[Прибыль]</p></div>
+<div class="block" id="measure-M3"><h4>M3 — АКБ</h4><p class="muted">Таблица: Measure · Формат: 0</p><pre><code class="dax">DISTINCTCOUNT(&#x27;Продажи&#x27;[Покупатель])</code></pre><p class="muted">Зависимости: Продажи[Покупатель]</p></div>
+<div class="block" id="measure-M4"><h4>M4 — Средний чек</h4><p class="muted">Таблица: Measure</p><pre><code class="dax">SUM(&#x27;Продажи&#x27;[Выручка])/DISTINCTCOUNT(&#x27;Продажи&#x27;[Order_ID])</code></pre><p class="muted">Зависимости: Продажи[Выручка], Продажи[Order_ID]</p></div>
+<div class="block" id="measure-M5"><h4>M5 — Рентабельность</h4><p class="muted">Таблица: Measure · Формат: 0.00%;-0.00%;0.00%</p><pre><code class="dax">SUM(&#x27;Продажи&#x27;[Прибыль])/SUM(&#x27;Продажи&#x27;[Выручка])</code></pre><p class="muted">Зависимости: Продажи[Прибыль], Продажи[Выручка]</p></div>
+<div class="block" id="measure-M6"><h4>M6 — Затраты на логистику</h4><p class="muted">Таблица: Measure · Формат: 0</p><pre><code class="dax">SUM(&#x27;Продажи&#x27;[logical_cost])</code></pre><p class="muted">Зависимости: Продажи[logical_cost]</p></div>
+<div class="block" id="measure-M7"><h4>M7 — название</h4><p class="muted">Таблица: Measure</p><pre><code class="dax">SELECTEDVALUE(&#x27;Параметр&#x27;[Value4])&amp;&quot; в динамике&quot;</code></pre><p class="muted">Зависимости: Параметр[Value4]</p></div>
+<div class="block" id="measure-M8"><h4>M8 — Процент логистики от выручки</h4><p class="muted">Таблица: Measure</p><pre><code class="dax">&#x27;Measure&#x27;[Затраты на логистику]/&#x27;Measure&#x27;[Выручка]*100</code></pre><p class="muted">Зависимости: Measure[Затраты на логистику], Measure[Выручка]</p></div>
+<div class="block" id="measure-M9"><h4>M9 — max_date</h4><p class="muted">Таблица: Measure · Формат: dd.mm.yyyy</p><pre><code class="dax">MAX(&#x27;calendar&#x27;[Date])</code></pre><p class="muted">Зависимости: calendar[Date]</p></div>
+<div class="block" id="measure-M10"><h4>M10 — max_date-3m</h4><p class="muted">Таблица: Measure · Формат: dd.mm.yyyy</p><pre><code class="dax">EDATE([max_date],-3)</code></pre><p class="muted">Зависимости: max_date</p></div>
+<div class="block" id="measure-M11"><h4>M11 — last_order_date</h4><p class="muted">Таблица: Measure · Формат: General Date</p><pre><code class="dax">var _cust=SELECTEDVALUE(&#x27;СПР_покупатели&#x27;[Покупатель])var _last_date=MAXX(FILTER(&#x27;Продажи&#x27;,&#x27;Продажи&#x27;[Покупатель]=_cust),RELATED(&#x27;СПР_даты_заказа&#x27;[Дата]))RETURNIF(_last_date&lt;[max_date-3m],_last_date)</code></pre><p class="muted">Зависимости: СПР_покупатели[Покупатель], Продажи[Покупатель], СПР_даты_заказа[Дата], max_date-3m</p></div>
+<h2 id="relationships">Связи между таблицами</h2>
+<table><thead><tr><th>Связь</th><th>Откуда</th><th>Куда</th><th>Активна</th><th>Кардинальность</th><th>Фильтрация</th></tr></thead><tbody><tr><td>849355ab-cbfe-408d-8b83-84dd0a8768af</td><td>Продажи[Регион]</td><td>СПР_Менеджеры[Регион]</td><td>да</td><td>—</td><td>—</td></tr><tr><td>62ea170c-db47-47e8-8b3a-6a5afcb39b47</td><td>Продажи[Покупатель]</td><td>СПР_покупатели[Покупатель]</td><td>да</td><td>— → many</td><td>—</td></tr><tr><td>820b7d74-045c-47cc-ab89-646062f45d88</td><td>Продажи[Order_ID]</td><td>СПР_даты_заказа[Order_ID]</td><td>да</td><td>—</td><td>—</td></tr><tr><td>8016ba7d-0778-40cb-90a6-b47135f5b763</td><td>Продажи[Метод доставки]</td><td>СПР_стоимость_доставки[Метод доставки]</td><td>да</td><td>—</td><td>—</td></tr><tr><td>1e9f6a5b-0e9d-4c3f-8e83-4aa3c8317188</td><td>Продажи[Продукт]</td><td>СПР_продукты[Продукт]</td><td>да</td><td>—</td><td>—</td></tr><tr><td>fdfbc5d9-8f20-46ff-8245-be551c3af78d</td><td>calendar[Date]</td><td>LocalDateTable_38c90dc8-cc8a-48dc-a95e-d90d0829a852[Date]</td><td>да</td><td>—</td><td>—</td></tr><tr><td>a740b5d9-9194-40f5-8931-0f5b54294b0a</td><td>СПР_даты_заказа[Дата]</td><td>calendar[Date]</td><td>да</td><td>—</td><td>—</td></tr></tbody></table>
+<h2 id="sources">Источники данных</h2>
+<p class="muted">(нет данных)</p>
+<h3 id="queries">Запросы и скрипты</h3>
+<table><thead><tr><th>Таблица</th><th>Имя</th><th>Тип</th><th>Режим</th></tr></thead><tbody><tr><td>Продажи</td><td>Продажи-85bca0b3-5c39-4490-a11f-3c83cc57e9a8</td><td>m</td><td>import</td></tr><tr><td>СПР_даты_заказа</td><td>СПР_даты_заказа-e6a011f6-aa93-455f-842d-4b9d88b7ea67</td><td>m</td><td>import</td></tr><tr><td>СПР_Менеджеры</td><td>СПР_Менеджеры-4efa8e04-1f5d-45d3-9a96-1bde4a0f86c3</td><td>m</td><td>import</td></tr><tr><td>СПР_покупатели</td><td>СПР_покупатели-c40a18e1-d749-48fc-a925-135e3abace63</td><td>m</td><td>import</td></tr><tr><td>СПР_продукты</td><td>СПР_продукты-5e164472-55e6-401c-b3c5-9ade2051f01d</td><td>m</td><td>import</td></tr><tr><td>СПР_стоимость_доставки</td><td>СПР_стоимость_доставки-0ac6f48a-dcfb-4554-a6d6-fc69f97b6f95</td><td>m</td><td>import</td></tr><tr><td>calendar</td><td>calendar-b98043fc-86bc-4bdc-91d9-e0ebe8857f3d</td><td>calculated</td><td>import</td></tr><tr><td>Measure</td><td>Measure-2276b935-a662-4bc6-bab0-1096ab977d7b</td><td>m</td><td>import</td></tr><tr><td>Параметр</td><td>Параметр-0f4f21c7-cd17-40dc-8eda-a3f2d2e3c461</td><td>calculated</td><td>import</td></tr></tbody></table>
+<div class="block"><b>Продажи-85bca0b3-5c39-4490-a11f-3c83cc57e9a8 (Продажи)</b><pre><code class="m">let    Источник = Excel.Workbook(Web.Contents(&quot;https://docs.google.com/spreadsheets/d/e/2PACX-1vShfo3KA7D8NVMkXS3i6037c7LGUUbSBn7ta6vBQQ__ook3xte2naZ6nxHnf7s2DeppHxgOZQbunIHK/pub?output=xlsx&quot;), null, true),    Продажи_Sheet = Источник{[Item=&quot;Продажи&quot;,Kind=&quot;Sheet&quot;]}[Data],    #&quot;Повышенные заголовки&quot; = Table.PromoteHeaders(Продажи_Sheet, [PromoteAllScalars=true]),    #&quot;Измененный тип&quot; = Table.TransformColumnTypes(#&quot;Повышенные заголовки&quot;,{{&quot;Order_ID&quot;, Int64.Type}, {&quot;Приоритет&quot;, type text}, {&quot;Количество&quot;, Int64.Type}, {&quot;Выручка&quot;, type number}, {&quot;Метод доставки&quot;, type text}, {&quot;Прибыль&quot;, type number}, {&quot;Покупатель&quot;, type text}, {&quot;Регион&quot;, type text}, {&quot;Продукт&quot;, type any}, {&quot;Упаковка продукта&quot;, type text}}),    #&quot;Строки с примененным фильтром&quot; = Table.SelectRows(#&quot;Измененный тип&quot;, each [Order_ID] &lt;&gt; null and [Order_ID] &lt;&gt; &quot;&quot;)in    #&quot;Строки с примененным фильтром&quot;</code></pre></div>
+<div class="block"><b>СПР_даты_заказа-e6a011f6-aa93-455f-842d-4b9d88b7ea67 (СПР_даты_заказа)</b><pre><code class="m">let    Источник = Excel.Workbook(Web.Contents(&quot;https://docs.google.com/spreadsheets/d/e/2PACX-1vShfo3KA7D8NVMkXS3i6037c7LGUUbSBn7ta6vBQQ__ook3xte2naZ6nxHnf7s2DeppHxgOZQbunIHK/pub?output=xlsx&quot;), null, true),    СПР_даты_заказа_Sheet = Источник{[Item=&quot;СПР_даты_заказа&quot;,Kind=&quot;Sheet&quot;]}[Data],    #&quot;Повышенные заголовки&quot; = Table.PromoteHeaders(СПР_даты_заказа_Sheet, [PromoteAllScalars=true]),    #&quot;Измененный тип&quot; = Table.TransformColumnTypes(#&quot;Повышенные заголовки&quot;,{{&quot;Order_ID&quot;, Int64.Type}, {&quot;Дата&quot;, type date}}),    #&quot;Строки с примененным фильтром&quot; = Table.SelectRows(#&quot;Измененный тип&quot;, each [Order_ID] &lt;&gt; null and [Order_ID] &lt;&gt; &quot;&quot;)in    #&quot;Строки с примененным фильтром&quot;</code></pre></div>
+<div class="block"><b>СПР_Менеджеры-4efa8e04-1f5d-45d3-9a96-1bde4a0f86c3 (СПР_Менеджеры)</b><pre><code class="m">let    Источник = Excel.Workbook(Web.Contents(&quot;https://docs.google.com/spreadsheets/d/e/2PACX-1vShfo3KA7D8NVMkXS3i6037c7LGUUbSBn7ta6vBQQ__ook3xte2naZ6nxHnf7s2DeppHxgOZQbunIHK/pub?output=xlsx&quot;), null, true),    СПР_Менеджеры_Sheet = Источник{[Item=&quot;СПР_Менеджеры&quot;,Kind=&quot;Sheet&quot;]}[Data],    #&quot;Измененный тип&quot; = Table.TransformColumnTypes(СПР_Менеджеры_Sheet,{{&quot;Column1&quot;, type text}, {&quot;Column2&quot;, type text}}),    #&quot;Повышенные заголовки&quot; = Table.PromoteHeaders(#&quot;Измененный тип&quot;, [PromoteAllScalars=true]),    #&quot;Измененный тип1&quot; = Table.TransformColumnTypes(#&quot;Повышенные заголовки&quot;,{{&quot;Регион&quot;, type text}, {&quot;Менеджер&quot;, type text}}),    #&quot;Строки с примененным фильтром&quot; = Table.SelectRows(#&quot;Измененный тип1&quot;, each [Регион] &lt;&gt; null and [Регион] &lt;&gt; &quot;&quot;)in    #&quot;Строки с примененным фильтром&quot;</code></pre></div>
+<div class="block"><b>СПР_покупатели-c40a18e1-d749-48fc-a925-135e3abace63 (СПР_покупатели)</b><pre><code class="m">let    Источник = Excel.Workbook(Web.Contents(&quot;https://docs.google.com/spreadsheets/d/e/2PACX-1vShfo3KA7D8NVMkXS3i6037c7LGUUbSBn7ta6vBQQ__ook3xte2naZ6nxHnf7s2DeppHxgOZQbunIHK/pub?output=xlsx&quot;), null, true),    СПР_покупатели_Sheet = Источник{[Item=&quot;СПР_покупатели&quot;,Kind=&quot;Sheet&quot;]}[Data],    #&quot;Измененный тип&quot; = Table.TransformColumnTypes(СПР_покупатели_Sheet,{{&quot;Column1&quot;, type text}, {&quot;Column2&quot;, type text}}),    #&quot;Повышенные заголовки&quot; = Table.PromoteHeaders(#&quot;Измененный тип&quot;, [PromoteAllScalars=true]),    #&quot;Измененный тип1&quot; = Table.TransformColumnTypes(#&quot;Повышенные заголовки&quot;,{{&quot;Покупатель&quot;, type text}, {&quot;Сегмент покупателя&quot;, type text}}),    #&quot;Строки с примененным фильтром&quot; = Table.SelectRows(#&quot;Измененный тип1&quot;, each [Покупатель] &lt;&gt; null and [Покупатель] &lt;&gt; &quot;&quot;)in    #&quot;Строки с примененным фильтром&quot;</code></pre></div>
+<div class="block"><b>СПР_продукты-5e164472-55e6-401c-b3c5-9ade2051f01d (СПР_продукты)</b><pre><code class="m">let    Источник = Excel.Workbook(Web.Contents(&quot;https://docs.google.com/spreadsheets/d/e/2PACX-1vShfo3KA7D8NVMkXS3i6037c7LGUUbSBn7ta6vBQQ__ook3xte2naZ6nxHnf7s2DeppHxgOZQbunIHK/pub?output=xlsx&quot;), null, true),    СПР_продукты_Sheet = Источник{[Item=&quot;СПР_продукты&quot;,Kind=&quot;Sheet&quot;]}[Data],    #&quot;Повышенные заголовки&quot; = Table.PromoteHeaders(СПР_продукты_Sheet, [PromoteAllScalars=true]),    #&quot;Измененный тип&quot; = Table.TransformColumnTypes(#&quot;Повышенные заголовки&quot;,{{&quot;Категория продукта&quot;, type text}, {&quot;Подкатегория продукта&quot;, type text}, {&quot;Продукт&quot;, type any}}),    #&quot;Строки с примененным фильтром&quot; = Table.SelectRows(#&quot;Измененный тип&quot;, each [Категория продукта] &lt;&gt; null and [Категория продукта] &lt;&gt; &quot;&quot;)in    #&quot;Строки с примененным фильтром&quot;</code></pre></div>
+<div class="block"><b>СПР_стоимость_доставки-0ac6f48a-dcfb-4554-a6d6-fc69f97b6f95 (СПР_стоимость_доставки)</b><pre><code class="m">let    Источник = Excel.Workbook(Web.Contents(&quot;https://docs.google.com/spreadsheets/d/e/2PACX-1vShfo3KA7D8NVMkXS3i6037c7LGUUbSBn7ta6vBQQ__ook3xte2naZ6nxHnf7s2DeppHxgOZQbunIHK/pub?output=xlsx&quot;), null, true),    СПР_стоимость_доставки_Sheet = Источник{[Item=&quot;СПР_стоимость_доставки&quot;,Kind=&quot;Sheet&quot;]}[Data],    #&quot;Повышенные заголовки&quot; = Table.PromoteHeaders(СПР_стоимость_доставки_Sheet, [PromoteAllScalars=true]),    #&quot;Измененный тип&quot; = Table.TransformColumnTypes(#&quot;Повышенные заголовки&quot;,{{&quot;Метод доставки&quot;, type text}, {&quot;Стоимость доставки&quot;, Int64.Type}}),    #&quot;Строки с примененным фильтром&quot; = Table.SelectRows(#&quot;Измененный тип&quot;, each [Метод доставки] &lt;&gt; null and [Метод доставки] &lt;&gt; &quot;&quot;)in    #&quot;Строки с примененным фильтром&quot;</code></pre></div>
+<div class="block"><b>calendar-b98043fc-86bc-4bdc-91d9-e0ebe8857f3d (calendar)</b><pre><code class="m">var _startdate=MIN(&#x27;СПР_даты_заказа&#x27;[Дата])var _endDate=MAX(&#x27;СПР_даты_заказа&#x27;[Дата])var _cal=CALENDAR(_startdate,_endDate) return_cal</code></pre></div>
+<div class="block"><b>Measure-2276b935-a662-4bc6-bab0-1096ab977d7b (Measure)</b><pre><code class="m">let    Источник = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText(&quot;i44FAA==&quot;, BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Столбец1 = _t]),    #&quot;Измененный тип&quot; = Table.TransformColumnTypes(Источник,{{&quot;Столбец1&quot;, type text}}),    #&quot;Удаленные столбцы&quot; = Table.RemoveColumns(#&quot;Измененный тип&quot;,{&quot;Столбец1&quot;})in    #&quot;Удаленные столбцы&quot;</code></pre></div>
+<div class="block"><b>Параметр-0f4f21c7-cd17-40dc-8eda-a3f2d2e3c461 (Параметр)</b><pre><code class="m">{    (&quot;Выручка&quot;, NAMEOF(&#x27;Measure&#x27;[Выручка]), 0,&quot;Выручка&quot;),    (&quot;Прибыль&quot;, NAMEOF(&#x27;Measure&#x27;[Прибыль]), 1,&quot;Прибыль&quot;),    (&quot;АКБ&quot;, NAMEOF(&#x27;Measure&#x27;[АКБ]), 2,&quot;АКБ&quot;),    (&quot;Средний чек&quot;, NAMEOF(&#x27;Measure&#x27;[Средний чек]), 3,&quot;Средний чек&quot;),    (&quot;Рентабельность&quot;, NAMEOF(&#x27;Measure&#x27;[Рентабельность]), 4,&quot;Рентабельность %&quot;),    (&quot;Затраты на логистику&quot;, NAMEOF(&#x27;Measure&#x27;[Затраты на логистику]), 5,&quot;Затраты на логистику&quot;)}</code></pre></div>
+<h2 id="report">Отчёт: страницы и визуалы</h2>
+<table><thead><tr><th>№</th><th>Страница</th><th>ID</th><th>Видимость</th><th>Визуалов</th><th>Размеры</th></tr></thead><tbody><tr><td>1</td><td>Страница 1</td><td><code>ReportSection</code></td><td>Скрыт</td><td>15</td><td>1280 × 720</td></tr><tr><td>2</td><td>Страница 2</td><td><code>ReportSection8110d58ce948686209bd</code></td><td>Скрыт</td><td>2</td><td>1280 × 720</td></tr><tr><td>3</td><td>Страница 3</td><td><code>bd402d7ec2939a150695</code></td><td>Скрыт</td><td>5</td><td>1280 × 720</td></tr></tbody></table>
+<h3>Страница 1</h3>
+<div class="block"><b>slicer: slicer</b><p class="muted">ID: <code>VIS_ID :33fd4220ea8c0600c510</code> · x=1038.8976377952756, y=11.338582677165354 · 225.3543307086614 × 48.188976377952756</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Столбец</td><td>calendar</td><td>Date</td><td><code>calendar.Date</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>hundredPercentStackedBarChart: hundredPercentStackedBarChart</b><p class="muted">ID: <code>VIS_ID :da67308186a1b144a888</code> · x=537.5328083989501, y=167.97900262467192 · 369.5538057742782 × 166.29921259842519</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Y</td><td>Мера</td><td>Measure</td><td>АКБ</td><td><code>Measure.АКБ</code></td></tr><tr><td>Series</td><td>Столбец</td><td>СПР_покупатели</td><td>Сегмент покупателя</td><td><code>СПР_покупатели.Сегмент покупателя</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>slicer: slicer</b><p class="muted">ID: <code>VIS_ID :833173a40dc2d9628907</code> · x=15.590551181102361, y=117.63779527559055 · 1248.6614173228345 × 39.68503937007874</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Столбец</td><td>Параметр</td><td>Value4</td><td><code>Параметр.Value4</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>columnChart: columnChart</b><p class="muted">ID: <code>VIS_ID :a68c0b3d3c4ed6c38c70</code> · x=15.590551181102361, y=168.66141732283464 · 504.56692913385825 × 378.42519685039366</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Y</td><td>Мера</td><td>Measure</td><td>АКБ</td><td><code>Measure.АКБ</code></td></tr><tr><td>Category</td><td>Столбец</td><td>calendar.Date.Изменение.Иерархия дат</td><td>Год</td><td><code>calendar.Date.Изменение.Иерархия дат.Год</code></td></tr><tr><td>Category</td><td>Столбец</td><td>calendar.Date.Изменение.Иерархия дат</td><td>Квартал</td><td><code>calendar.Date.Изменение.Иерархия дат.Квартал</code></td></tr><tr><td>Category</td><td>Столбец</td><td>calendar.Date.Изменение.Иерархия дат</td><td>Месяц</td><td><code>calendar.Date.Изменение.Иерархия дат.Месяц</code></td></tr><tr><td>Category</td><td>Столбец</td><td>calendar.Date.Изменение.Иерархия дат</td><td>День</td><td><code>calendar.Date.Изменение.Иерархия дат.День</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>barChart: по номенклатуре</b><p class="muted">ID: <code>VIS_ID :2278b1404c00793d0d1d</code> · x=537.5328083989501, y=347.7165354330709 · 369.5538057742782 × 357.79527559055117</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Y</td><td>Мера</td><td>Measure</td><td>АКБ</td><td><code>Measure.АКБ</code></td></tr><tr><td>Category</td><td>Столбец</td><td>СПР_продукты</td><td>Подкатегория продукта</td><td><code>СПР_продукты.Подкатегория продукта</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>treemap: по региону</b><p class="muted">ID: <code>VIS_ID :affe2cf18cccba3e39ce</code> · x=919.8425196850393, y=168.66141732283464 · 344.4094488188976 × 246.61417322834643</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>АКБ</td><td><code>Measure.АКБ</code></td></tr><tr><td>Group</td><td>Столбец</td><td>Продажи</td><td>Регион</td><td><code>Продажи.Регион</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>pivotTable: Заказы с минусовой прибылью</b><p class="muted">ID: <code>VIS_ID :d4d710c596a901a84ae2</code> · x=920.5249343832021, y=428.34645669291336 · 344.3569553805774 × 277.1653543307086</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Rows</td><td>Столбец</td><td>СПР_Менеджеры</td><td>Менеджер</td><td><code>СПР_Менеджеры.Менеджер</code></td></tr><tr><td>Rows</td><td>Столбец</td><td>Продажи</td><td>Order_ID</td><td><code>Продажи.Order_ID</code></td></tr><tr><td>Values</td><td>Столбец</td><td>Продажи</td><td>Прибыль</td><td><code>Sum(Продажи.Прибыль)</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>tableEx: tableEx</b><p class="muted">ID: <code>VIS_ID :09bed30740257001d9e2</code> · x=15.118110236220472, y=559.3700787401575 · 505.61679790026244 × 146.14173228346456</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Столбец</td><td>СПР_продукты</td><td>Категория продукта</td><td><code>СПР_продукты.Категория продукта</code></td></tr><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Выручка</td><td><code>Measure.Выручка</code></td></tr><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Прибыль</td><td><code>Measure.Прибыль</code></td></tr><tr><td>Values</td><td>Мера</td><td>Measure</td><td>АКБ</td><td><code>Measure.АКБ</code></td></tr><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Затраты на логистику</td><td><code>Measure.Затраты на логистику</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :72e4b6feae1003552802</code> · x=242.36220472440942, y=70.86614173228347 · 199.84251968503935 × 46.77165354330708</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Выручка</td><td><code>Measure.Выручка</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :579af9f507db50d6c544</code> · x=15.590551181102361, y=70.86614173228347 · 226.77165354330708 × 46.77165354330708</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>АКБ</td><td><code>Measure.АКБ</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :e1b514cc75a6ec900a92</code> · x=442.2047244094488, y=70.86614173228347 · 199.84251968503935 × 46.77165354330708</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Затраты на логистику</td><td><code>Measure.Затраты на логистику</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :3c3c76b1c08bbdbd808b</code> · x=642.0472440944882, y=70.86614173228347 · 198.4251968503937 × 46.77165354330708</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Прибыль</td><td><code>Measure.Прибыль</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :d131b19f3572dbd1103e</code> · x=840.4724409448818, y=70.86614173228347 · 198.4251968503937 × 46.77165354330708</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Рентабельность</td><td><code>Measure.Рентабельность</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :ded8d5902b924580552a</code> · x=1038.8976377952756, y=70.86614173228347 · 225.3543307086614 × 46.77165354330708</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Средний чек</td><td><code>Measure.Средний чек</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>textbox: textbox</b><p class="muted">ID: <code>VIS_ID :b47c65807c013048b2a5</code> · x=0, y=11.338582677165354 · 1279.8425196850392 × 46.77165354330708</p>
+</div>
+<h3>Страница 2</h3>
+<div class="block"><b>slicer: slicer</b><p class="muted">ID: <code>VIS_ID :fe89f4c23299740e5264</code> · x=10.08, y=0 · 331.2 × 110.88000000000001</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Столбец</td><td>calendar</td><td>Date</td><td><code>calendar.Date</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>tableEx: tableEx</b><p class="muted">ID: <code>VIS_ID :e7b6ac96b7a73aa1b448</code> · x=10.08, y=195.84 · 472.32 × 149.76000000000002</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Затраты на логистику</td><td><code>Measure.Затраты на логистику</code></td></tr><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Выручка</td><td><code>Measure.Выручка</code></td></tr><tr><td>Values</td><td>Мера</td><td>Measure</td><td>Процент логистики от выручки</td><td><code>Measure.Мера</code></td></tr></tbody></table>
+</div>
+<h3>Страница 3</h3>
+<div class="block"><b>slicer: slicer</b><p class="muted">ID: <code>VIS_ID :fe91b031c905cc8c906b</code> · x=743.0541871921182, y=10.64039408866995 · 280.1970443349754 × 133.89162561576356</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Столбец</td><td>calendar</td><td>Date</td><td><code>calendar.Date</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :ecc7120ba47a3370e5c2</code> · x=692.5123152709359, y=144.5320197044335 · 479.70443349753697 × 132.11822660098522</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>max_date</td><td><code>Measure.max_date</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>card: card</b><p class="muted">ID: <code>VIS_ID :abd619536bb4771a0780</code> · x=698.7192118226601, y=284.6305418719212 · 479.70443349753697 × 132.11822660098522</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Мера</td><td>Measure</td><td>max_date-3m</td><td><code>Measure.max_date-3m</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>tableEx: tableEx</b><p class="muted">ID: <code>VIS_ID :243e9a609376c0d73b94</code> · x=0, y=0 · 450.4433497536946 × 178.22660098522167</p>
+<table><thead><tr><th>Роль</th><th>Тип</th><th>Таблица</th><th>Поле</th><th>QueryRef</th></tr></thead><tbody><tr><td>Values</td><td>Столбец</td><td>СПР_покупатели</td><td>Покупатель</td><td><code>СПР_покупатели.Покупатель</code></td></tr><tr><td>Values</td><td>Мера</td><td>Measure</td><td>last_order_date</td><td><code>Measure.last_order_date</code></td></tr></tbody></table>
+</div>
+<div class="block"><b>textbox: textbox</b><p class="muted">ID: <code>VIS_ID :c4766f3d99ba32dc952d</code> · x=6.206896551724138, y=304.13793103448273 · 708.4729064039409 × 201.2807881773399</p>
+</div>
+<h2 id="lineage">Lineage (зависимости)</h2>
+<h3>Связи «мера → мера»</h3>
+<table><thead><tr><th>Откуда (влияет)</th><th>Куда (зависит)</th></tr></thead><tbody><tr><td>max_date</td><td>max_date-3m</td></tr><tr><td>max_date-3m</td><td>last_order_date</td></tr></tbody></table>
+<h3>Столбцы → меры</h3>
+<table><thead><tr><th>Столбец</th><th>Меры</th></tr></thead><tbody><tr><td><code>Продажи[Выручка]</code></td><td>Выручка, Средний чек, Рентабельность</td></tr><tr><td><code>Продажи[Прибыль]</code></td><td>Прибыль, Рентабельность</td></tr><tr><td><code>Продажи[Покупатель]</code></td><td>АКБ, last_order_date</td></tr><tr><td><code>Продажи[Order_ID]</code></td><td>Средний чек</td></tr><tr><td><code>Продажи[logical_cost]</code></td><td>Затраты на логистику</td></tr><tr><td><code>Параметр[Value4]</code></td><td>название</td></tr><tr><td><code>Measure[Затраты на логистику]</code></td><td>Процент логистики от выручки</td></tr><tr><td><code>Measure[Выручка]</code></td><td>Процент логистики от выручки</td></tr><tr><td><code>calendar[Date]</code></td><td>max_date</td></tr><tr><td><code>СПР_покупатели[Покупатель]</code></td><td>last_order_date</td></tr><tr><td><code>СПР_даты_заказа[Дата]</code></td><td>last_order_date</td></tr></tbody></table>
+<h3>Использование мер в визуалах</h3>
+<table><thead><tr><th>Мера</th><th>Использований</th><th>Где</th></tr></thead><tbody><tr><td>Выручка</td><td>3</td><td>Страница 1 / card (Values), Страница 1 / tableEx (Values), Страница 2 / tableEx (Values)</td></tr><tr><td>Прибыль</td><td>2</td><td>Страница 1 / card (Values), Страница 1 / tableEx (Values)</td></tr><tr><td>АКБ</td><td>6</td><td>Страница 1 / barChart (Y), Страница 1 / card (Values), Страница 1 / columnChart (Y), Страница 1 / hundredPercentStackedBarChart (Y), Страница 1 / tableEx (Values), Страница 1 / treemap (Values)</td></tr><tr><td>Средний чек</td><td>1</td><td>Страница 1 / card (Values)</td></tr><tr><td>Рентабельность</td><td>1</td><td>Страница 1 / card (Values)</td></tr><tr><td>Затраты на логистику</td><td>3</td><td>Страница 1 / card (Values), Страница 1 / tableEx (Values), Страница 2 / tableEx (Values)</td></tr><tr><td>Процент логистики от выручки</td><td>1</td><td>Страница 2 / tableEx (Values)</td></tr><tr><td>max_date</td><td>1</td><td>Страница 3 / card (Values)</td></tr><tr><td>max_date-3m</td><td>1</td><td>Страница 3 / card (Values)</td></tr><tr><td>last_order_date</td><td>1</td><td>Страница 3 / tableEx (Values)</td></tr></tbody></table>
+</main>
+</div>
+</body>
+</html>

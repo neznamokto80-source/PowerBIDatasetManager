@@ -20,6 +20,7 @@ from src.operations.base_operations import BaseOperations
 from src.utils.pbirs_data_enricher import enrich_reports_list, extract_data_sources_for_table
 from src.utils.pbirs_formatter import format_datetime
 from src.utils.pbix_to_pbit import PbixToPbitError, convert_pbix_to_pbit
+from src.docgen import PbitParseError, generate_documentation
 
 logger = logging.getLogger(__name__)
 
@@ -430,12 +431,110 @@ class PBIRSOperations(BaseOperations):
 
     @staticmethod
     def _save_content_as_pbit(content: bytes, target: str) -> str:
-        """Сохраняет PBIX-байты как шаблон .pbit через pbi-tools."""
-        with tempfile.TemporaryDirectory(prefix='pbix_dl_') as temp_dir:
-            pbix_tmp = os.path.join(temp_dir, 'source.pbix')
-            with open(pbix_tmp, 'wb') as f:
-                f.write(content)
-            return convert_pbix_to_pbit(pbix_tmp, target)
+        """Сохраняет PBIX-байты как шаблон .pbit без pbi-tools (вариант 1)."""
+        # Самостоятельный конвертер: читаем ZIP PBIX, извлекаем DataModelSchema.json и Layout.json,
+        # создаём новый ZIP-архив .pbit без внешних EXE.
+        from src.utils.pbix_to_pbit import _build_simple_pbit
+        import tempfile
+        tmp = tempfile.mktemp(suffix='.pbit')
+        _build_simple_pbit(content, tmp)
+        import shutil
+        shutil.move(tmp, target)
+        return target
+
+    @staticmethod
+    def _documentation_from_content(content: bytes, report_name: str,
+                                    directory: str, basename: str):
+        """PBIX-байты -> .pbit (чистый Python) -> документация (MD, HTML)."""
+        # Вариант 1: без pbi-tools, чистым Python.
+        from src.utils.pbix_to_pbit import _build_simple_pbit
+        import tempfile
+        pbit_tmp = os.path.join(tempfile.mkdtemp(prefix='pbit_doc_'), 'source.pbit')
+        _build_simple_pbit(content, pbit_tmp)
+        return generate_documentation(pbit_tmp, output_dir=directory,
+                                      basename=basename, formats=('md', 'html'))
+
+    def _docs_initial_dir(self) -> str:
+        """Начальная папка для диалога выбора каталога документации."""
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        generated = os.path.join(root, 'docs', 'generated')
+        if os.path.isdir(generated):
+            return generated
+        docs_dir = os.path.join(root, 'docs')
+        if os.path.isdir(docs_dir):
+            return docs_dir
+        return os.path.expanduser('~')
+
+    def _choose_docs_directory(self, title: str) -> str:
+        directory = QFileDialog.getExistingDirectory(
+            self.main_window, title, self._docs_initial_dir()
+        )
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        return directory
+
+    def _log_documentation_result(self, report_name: str, result: dict) -> None:
+        self.main_window.log_message(
+            f"✓ Документация '{report_name}': {result.get('summary', '')}"
+        )
+        for file_path in result.get('files') or []:
+            self.main_window.log_message(f"  Файл: {file_path}")
+        for warning in result.get('warnings') or []:
+            self.main_window.log_message(f"⚠ {report_name}: {warning}")
+
+    def create_pbirs_report_documentation(self, report_id: str, report_name: str,
+                                          report_type: str = 'PowerBIReports'):
+        """Скачивает отчёт PBIRS, делает .pbit и создаёт документацию."""
+        client = self.main_window.client
+        if not client or not hasattr(client, 'download_report_content'):
+            self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
+            return
+        report_type = PowerBIReportServerClient.normalize_report_type(report_type)
+        if report_type != 'PowerBIReports':
+            QMessageBox.warning(
+                self.main_window, "Документация из PBIT",
+                "Документацию можно создать только для отчёта Power BI (.pbix).\n"
+                "Paginated-отчёты (.rdl) не поддерживаются."
+            )
+            return
+        directory = self._choose_docs_directory(
+            "Папка для документации (Markdown и HTML)"
+        )
+        if not directory:
+            return
+        self.main_window.log_message(
+            f"Формирование документации для '{report_name}': скачивание, "
+            "конвертация в .pbit и разбор…"
+        )
+        if hasattr(self.main_window, 'set_busy'):
+            self.main_window.set_busy(True)
+        try:
+            content = client.download_report_content(report_id, report_type)
+            safe = _safe_filename(report_name)
+            result = self._documentation_from_content(
+                content, report_name, directory, safe
+            )
+            self._log_documentation_result(report_name, result)
+            files = result.get('files') or []
+            QMessageBox.information(
+                self.main_window, "Документация из PBIT",
+                f"Документация по отчёту '{report_name}' создана.\n\n"
+                + "\n".join(files)
+            )
+        except (PbixToPbitError, PbitParseError) as e:
+            self.main_window.log_message(
+                f"✗ Не удалось создать документацию '{report_name}': {e}"
+            )
+            QMessageBox.warning(self.main_window, "Документация из PBIT", str(e))
+        except Exception as e:
+            self.main_window.log_message(
+                f"✗ Ошибка создания документации '{report_name}': {e}"
+            )
+            QMessageBox.warning(self.main_window, "Документация из PBIT",
+                                f"Не удалось создать документацию:\n{e}")
+        finally:
+            if hasattr(self.main_window, 'set_busy'):
+                self.main_window.set_busy(False)
 
     def download_pbirs_report(self, report_id: str, report_name: str,
                               report_type: str = "PowerBIReports",
@@ -832,6 +931,149 @@ class PBIRSOperations(BaseOperations):
             QMessageBox.warning(self.main_window, title, summary + "\n" + "\n".join(details))
         else:
             QMessageBox.information(self.main_window, title, summary)
+
+    def create_reports_documentation_batch(self, reports):
+        """Пакетно создаёт документацию для отмеченных отчётов PBIRS."""
+        if not reports:
+            self.main_window.log_message("Не выбраны отчёты PBIRS для документации")
+            return
+        client = self.main_window.client
+        if not client or not hasattr(client, 'download_report_content'):
+            self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
+            return
+        directory = self._choose_docs_directory(
+            "Папка для документации (MD и HTML)"
+        )
+        if not directory:
+            return
+        saved = 0
+        errors = []
+        notes = []
+        used_names = set()
+        if hasattr(self.main_window, 'set_busy'):
+            self.main_window.set_busy(True)
+        try:
+            for report in reports:
+                name = report.get('Name', 'Без имени') or 'report'
+                report_type = PowerBIReportServerClient.normalize_report_type(
+                    report.get('ReportType', 'PowerBIReports')
+                )
+                if report_type != 'PowerBIReports':
+                    notes.append(f"{name}: документация только для PBIX (.rdl пропущен)")
+                    continue
+                base = _safe_filename(name)
+                basename = base
+                counter = 1
+                while basename.lower() in used_names:
+                    basename = f"{base}_{counter}"
+                    counter += 1
+                used_names.add(basename.lower())
+                try:
+                    content = client.download_report_content(report.get('Id', ''), report_type)
+                    result = self._documentation_from_content(
+                        content, name, directory, basename
+                    )
+                    saved += 1
+                    self._log_documentation_result(name, result)
+                except Exception as e:
+                    errors.append(f"{name}: {e}")
+                    self.main_window.log_message(
+                        f"✗ Ошибка документации '{name}': {e}"
+                    )
+        finally:
+            if hasattr(self.main_window, 'set_busy'):
+                self.main_window.set_busy(False)
+        summary = f"Документация создана: {saved} из {len(reports)} в {directory}"
+        if errors:
+            summary += f". Ошибок: {len(errors)}"
+        self.main_window.log_message(summary)
+        if hasattr(self.main_window, 'show_toast'):
+            self.main_window.show_toast(summary, "success" if saved and not errors else "error")
+        details = errors + notes
+        if details:
+            QMessageBox.warning(self.main_window, "Документация PBIRS",
+                                summary + "\n" + "\n".join(details))
+        else:
+            QMessageBox.information(self.main_window, "Документация PBIRS", summary)
+
+    def create_cloud_reports_documentation(self, datasets):
+        """Создаёт документацию по отчётам облака выбранных датасетов."""
+        if not datasets:
+            self.main_window.log_message("Не выбраны датасеты для документации")
+            return
+        client = self.main_window.client
+        if not client or not hasattr(client, 'export_report_pbix'):
+            self.main_window.log_message("✗ Клиент Power BI не поддерживает экспорт PBIX")
+            return
+        directory = self._choose_docs_directory(
+            "Папка для документации из облака (MD и HTML)"
+        )
+        if not directory:
+            return
+        saved = 0
+        errors = []
+        notes = []
+        used_names = set()
+        if hasattr(self.main_window, 'set_busy'):
+            self.main_window.set_busy(True)
+        try:
+            for ds in datasets:
+                ds_name = ds.get('name', 'Без имени') or 'dataset'
+                ws_id = ds.get('workspaceId') or ds.get('workspace_id') or self.main_window.current_workspace
+                ds_id = ds.get('id') or ds.get('datasetId')
+                if not ws_id or not ds_id:
+                    errors.append(f"{ds_name}: нет ID рабочей области или датасета")
+                    continue
+                try:
+                    reports = client.get_reports_in_workspace(ws_id)
+                except Exception as e:
+                    errors.append(f"{ds_name}: не удалось получить отчёты ({e})")
+                    continue
+                bound = [r for r in reports if r.get('datasetId') == ds_id]
+                if not bound:
+                    notes.append(f"{ds_name}: отчёт не найден (только модель данных)")
+                    self.main_window.log_message(
+                        f"⚠ '{ds_name}': документация не создана — в рабочей области "
+                        "нет отчёта на этом датасете"
+                    )
+                    continue
+                for rep in bound:
+                    rep_id = rep.get('id', '')
+                    rep_name = rep.get('name') or ds_name
+                    base = _safe_filename(rep_name)
+                    basename = base
+                    counter = 1
+                    while basename.lower() in used_names:
+                        basename = f"{base}_{counter}"
+                        counter += 1
+                    used_names.add(basename.lower())
+                    try:
+                        content = client.export_report_pbix(ws_id, rep_id)
+                        result = self._documentation_from_content(
+                            content, rep_name, directory, basename
+                        )
+                        saved += 1
+                        self._log_documentation_result(rep_name, result)
+                    except Exception as e:
+                        errors.append(f"{rep_name}: {e}")
+                        self.main_window.log_message(
+                            f"✗ Ошибка документации '{rep_name}': {e}"
+                        )
+        finally:
+            if hasattr(self.main_window, 'set_busy'):
+                self.main_window.set_busy(False)
+        summary = f"Документация из облака создана: {saved} в {directory}"
+        if errors:
+            summary += f". Ошибок: {len(errors)}"
+        self.main_window.log_message(summary)
+        if hasattr(self.main_window, 'show_toast'):
+            self.main_window.show_toast(summary, "success" if saved and not errors else "error")
+        details = errors + notes
+        if details:
+            QMessageBox.warning(self.main_window, "Документация из облака",
+                                summary + "\n" + "\n".join(details))
+        else:
+            QMessageBox.information(self.main_window, "Документация из облака", summary)
 
     def check_pbirs_report_permissions(self, report_id: str) -> bool:
         """

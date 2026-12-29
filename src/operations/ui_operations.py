@@ -667,6 +667,19 @@ class UIOperations:
                     self.main_window.download_cloud_reports_batch(dss, as_pbit=True)
             )
             menu.addAction(cloud_pbit_action)
+            cloud_doc_label = "Создать документацию из облака (MD, HTML)"
+            if len(selected_datasets) > 1:
+                cloud_doc_label += f" ({len(selected_datasets)})"
+            cloud_doc_action = QAction(cloud_doc_label, self.main_window)
+            cloud_doc_action.setToolTip(
+                "Скачать отчёты, преобразовать в .pbit и создать документацию "
+                "Markdown и HTML"
+            )
+            cloud_doc_action.triggered.connect(
+                lambda checked=False, dss=selected_datasets:
+                    self.main_window.create_cloud_reports_documentation(dss)
+            )
+            menu.addAction(cloud_doc_action)
 
         # Пункты экспорта в Excel (только для таблицы датасетов, не для дерева)
         if sender == self.main_window.dataset_table:
@@ -1507,6 +1520,18 @@ class UIOperations:
         download_pbit_action.setEnabled(has_selected_report)
         menu.addAction(download_pbit_action)
 
+        # Документация из отчёта: PBIRS -> .pbit -> Markdown и HTML
+        doc_action = QAction("Создать документацию (.pbit)", self.main_window)
+        doc_action.setToolTip(
+            "Скачать отчёт, преобразовать в .pbit и создать документацию "
+            "Markdown и HTML"
+        )
+        doc_action.triggered.connect(
+            lambda checked=False: self.main_window.create_pbirs_report_documentation()
+        )
+        doc_action.setEnabled(has_selected_report)
+        menu.addAction(doc_action)
+
         # Пакетное скачивание отмеченных (или выделенных)
         if target_reports:
             download_marked_action = QAction(
@@ -1524,6 +1549,15 @@ class UIOperations:
                     target_reports, as_pbit=True)
             )
             menu.addAction(download_marked_pbit_action)
+            docs_marked_action = QAction(
+                f"Создать документацию для отмеченных ({len(target_reports)})",
+                self.main_window
+            )
+            docs_marked_action.triggered.connect(
+                lambda checked=False: self.main_window.create_pbirs_reports_documentation_batch(
+                    target_reports)
+            )
+            menu.addAction(docs_marked_action)
         
         # Пункт "Удалить отчет"
         delete_action = QAction("Удалить отчет", self.main_window)

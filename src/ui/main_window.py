@@ -1371,6 +1371,31 @@ class PowerBIMonitorUI(QMainWindow):
             datasets, as_pbit=bool(as_pbit)
         )
 
+    def create_pbirs_report_documentation(self):
+        """Документация по выбранному отчёту PBIRS (MD, HTML)."""
+        report = self._get_current_pbirs_report()
+        if not report:
+            self.log_message("Не выбран отчёт PBIRS")
+            return
+        report_type = report.get('ReportType', 'PowerBIReports')
+        self.pbirs_operations.create_pbirs_report_documentation(
+            report.get('Id', ''), report.get('Name', 'Без имени'), report_type,
+        )
+
+    def create_pbirs_reports_documentation_batch(self, reports):
+        return self.pbirs_operations.create_reports_documentation_batch(reports)
+
+    def create_cloud_reports_documentation(self, datasets):
+        """Документация по отчётам облака выбранных датасетов."""
+        return self.pbirs_operations.create_cloud_reports_documentation(datasets)
+
+    def show_pbit_documentation(self, path=None):
+        """Диалог «Документация из PBIT» для локального файла .pbit."""
+        from src.ui.pbit_doc_dialog import PbitDocumentationDialog
+        initial = path if isinstance(path, str) else None
+        dialog = PbitDocumentationDialog(self, initial_path=initial)
+        dialog.exec()
+
     def get_name_filter(self):
         """Текст единого фильтра по названию (облако и сервер)."""
         combo = getattr(self, 'name_filter_combo', None)
