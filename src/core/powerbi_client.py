@@ -8,6 +8,7 @@
 import logging
 import os
 import json
+import time
 import requests
 from datetime import datetime
 from azure.identity import InteractiveBrowserCredential, AzureCliCredential
@@ -302,6 +303,66 @@ class PowerBIClient:
         
         return filtered
     
+    def get_reports_in_workspace(self, workspace_id: str) -> List[Dict[str, Any]]:
+        """Возвращает список отчётов в рабочей области Power BI Service."""
+        url = f"{self.POWER_BI_API_BASE}/groups/{workspace_id}/reports"
+        data = self.make_request(url)
+        return data.get("value", []) if isinstance(data, dict) else []
+
+    def export_report_pbix(self, workspace_id: str, report_id: str, timeout: int = 180) -> bytes:
+        """
+        Экспортирует отчёт рабочей области в файл .pbix и возвращает его байты.
+        Использует GET /groups/{groupId}/reports/{reportId}/Export.
+        """
+        token = self.get_token()
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/octet-stream"
+        }
+        url = f"{self.POWER_BI_API_BASE}/groups/{workspace_id}/reports/{report_id}/Export"
+        logger.info(f"Экспорт отчёта {report_id} в PBIX (workspace {workspace_id})")
+        try:
+            response = self.session.get(
+                url, headers=headers,
+                params={"preferClientRouting": "true"}, timeout=timeout
+            )
+            # Асинхронный режим для больших файлов: 202 и Location
+            attempts = 0
+            while response.status_code == 202 and attempts < 60:
+                location = response.headers.get("Location") or response.headers.get("location")
+                if not location:
+                    break
+                attempts += 1
+                time.sleep(3)
+                response = self.session.get(
+                    location, headers={"Authorization": f"Bearer {token}"}, timeout=timeout
+                )
+        except requests.exceptions.RequestException as e:
+            raise APIRequestError(f"Ошибка сети при экспорте отчёта {report_id}: {e}", status_code=None) from e
+
+        if response.status_code != 200:
+            raise APIRequestError(
+                f"Ошибка {response.status_code} при экспорте отчёта {report_id}: {response.text[:300]}",
+                status_code=response.status_code
+            )
+
+        # Для больших файлов API может вернуть JSON со ссылкой на временное хранилище
+        content_type = (response.headers.get("Content-Type") or "").lower()
+        if "json" in content_type:
+            try:
+                payload = response.json()
+                blob_url = payload.get("url") if isinstance(payload, dict) else None
+                if blob_url:
+                    blob_response = self.session.get(blob_url, timeout=timeout)
+                    if blob_response.status_code == 200:
+                        logger.info(f"Отчёт {report_id} экспортирован: {len(blob_response.content)} байт")
+                        return blob_response.content
+            except Exception as e:
+                logger.warning("Не удалось скачать PBIX по ссылке из ответа: %s", e)
+
+        logger.info(f"Отчёт {report_id} экспортирован: {len(response.content)} байт")
+        return response.content
+
     def get_refresh_schedule(self, workspace_id: str, dataset_id: str) -> Dict[str, Any]:
         """
         Получает настройки расписания обновлений датасета.

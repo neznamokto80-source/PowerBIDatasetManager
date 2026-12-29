@@ -50,14 +50,21 @@ class PBIRSScheduleDialog(QDialog):
     REC_DAILY = "daily"
     REC_WEEKLY = "weekly"
 
-    def __init__(self, parent: Optional[QWidget], report_name: str):
+    def __init__(self, parent: Optional[QWidget], report_name: str,
+                 initial_plan: Optional[Dict[str, Any]] = None):
         """
         Args:
             parent: Родительский виджет
             report_name: Имя отчёта для отображения в заголовке
+            initial_plan: Существующий план для редактирования (или None для создания)
         """
         super().__init__(parent)
-        self.setWindowTitle(f"Создание расписания — {report_name}")
+        self._initial_plan = initial_plan or None
+        self._plan_id = initial_plan.get('Id') if isinstance(initial_plan, dict) else None
+        if initial_plan:
+            self.setWindowTitle(f"Изменение расписания — {report_name}")
+        else:
+            self.setWindowTitle(f"Создание расписания — {report_name}")
         self.setFixedSize(400, 400)
 
         self._day_checks: Dict[str, QCheckBox] = {}
@@ -125,7 +132,7 @@ class PBIRSScheduleDialog(QDialog):
 
         # --- Кнопки ---
         btn_layout = QHBoxLayout()
-        create_btn = QPushButton("Создать расписание")
+        create_btn = QPushButton("Сохранить" if initial_plan else "Создать расписание")
         create_btn.clicked.connect(self._on_create)
         cancel_btn = QPushButton("Отмена")
         cancel_btn.clicked.connect(self.reject)
@@ -137,6 +144,53 @@ class PBIRSScheduleDialog(QDialog):
         # --- Подключаем переключение видимости ---
         self._rb_daily.toggled.connect(self._on_period_type_changed)
         self._rb_weekly.toggled.connect(self._on_period_type_changed)
+
+        # --- Заполнение полей для режима редактирования ---
+        if initial_plan:
+            self._load_plan(initial_plan)
+
+    def _load_plan(self, plan: Dict[str, Any]):
+        """Предзаполняет поля диалога данными существующего плана."""
+        try:
+            self._name_edit.setText(str(plan.get('Description') or plan.get('Name') or ''))
+            schedule = plan.get('Schedule') or {}
+            if isinstance(schedule, str):
+                import json
+                try:
+                    schedule = json.loads(schedule)
+                except Exception:
+                    schedule = {}
+            definition = (schedule or {}).get('Definition') or {}
+            start_dt = definition.get('StartDateTime')
+            if start_dt:
+                import dateutil.parser
+                try:
+                    dt = dateutil.parser.parse(str(start_dt))
+                    self._hours_combo.setCurrentText(f"{dt.hour:02d}")
+                    minutes = f"{dt.minute - (dt.minute % 5):02d}"
+                    if self._minutes_combo.findText(minutes) >= 0:
+                        self._minutes_combo.setCurrentText(minutes)
+                except Exception:
+                    pass
+            recurrence = definition.get('Recurrence') or {}
+            if isinstance(recurrence, str):
+                import json
+                try:
+                    recurrence = json.loads(recurrence)
+                except Exception:
+                    recurrence = {}
+            weekly = (recurrence or {}).get('WeeklyRecurrence')
+            daily = (recurrence or {}).get('DailyRecurrence')
+            if weekly:
+                self._rb_weekly.setChecked(True)
+                days = weekly.get('DaysOfWeek') or {}
+                for api_name, cb in self._day_checks.items():
+                    cb.setChecked(bool(days.get(api_name)))
+            elif daily:
+                self._rb_daily.setChecked(True)
+            self._on_period_type_changed()
+        except Exception:
+            pass
 
     def _on_period_type_changed(self):
         """Показывает/скрывает группу дней недели в зависимости от выбора."""
@@ -174,6 +228,7 @@ class PBIRSScheduleDialog(QDialog):
             "days": selected_days,
             "hour": hour,
             "minute": minute,
+            "plan_id": self._plan_id,
         }
         self.accept()
 

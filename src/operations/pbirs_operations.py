@@ -22,6 +22,14 @@ from src.utils.pbirs_formatter import format_datetime
 logger = logging.getLogger(__name__)
 
 
+def _safe_filename(name: str) -> str:
+    """Убирает недопустимые символы из имени файла."""
+    name = str(name or 'report').strip() or 'report'
+    for ch in '<>:"/\\|?*':
+        name = name.replace(ch, '_')
+    return name.rstrip(' .') or 'report'
+
+
 class PBIRSOperations(BaseOperations):
     """Операции для работы с Power BI Report Server."""
     
@@ -229,8 +237,8 @@ class PBIRSOperations(BaseOperations):
                     if hasattr(self.main_window, 'workspace_combo') and self.main_window.workspace_combo.count() > 0:
                         selected_folder = self.main_window.workspace_combo.currentText()
                     name_filter = None
-                    if hasattr(self.main_window, 'pbirs_report_name_filter'):
-                        name_filter = self.main_window.pbirs_report_name_filter.text()
+                    if hasattr(self.main_window, 'get_shared_report_name_filter'):
+                        name_filter = self.main_window.get_shared_report_name_filter() or None
                     self.main_window.update_pbirs_reports_table(enriched_reports, selected_folder, name_filter)
             
             self.main_window.log_message("✓ Таблицы PBIRS обновлены с применением фильтров")
@@ -310,10 +318,10 @@ class PBIRSOperations(BaseOperations):
             if hasattr(self.main_window, 'update_pbirs_details_table'):
                 # Сохраняем данные для фильтрации
                 self.main_window.pbirs_details_data = enriched_reports
-                # Определяем текущий фильтр по названию (если поле существует)
+                # Общий фильтр по названию отчёта (единый для всех вкладок)
                 name_filter = None
-                if hasattr(self.main_window, 'pbirs_details_name_filter'):
-                    name_filter = self.main_window.pbirs_details_name_filter.text()
+                if hasattr(self.main_window, 'get_shared_report_name_filter'):
+                    name_filter = self.main_window.get_shared_report_name_filter() or None
                 self.main_window.update_pbirs_details_table(enriched_reports, name_filter)
                 self.main_window.log_message("✓ Таблица деталей PBIRS обновлена")
             
@@ -444,9 +452,11 @@ class PBIRSOperations(BaseOperations):
             self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
             return
         
+        # Нормализуем тип (ReportType может быть 'PowerBIReport' без s)
+        report_type = PowerBIReportServerClient.normalize_report_type(report_type)
         # Определяем расширение файла
         extension = ".pbix" if report_type == "PowerBIReports" else ".rdl"
-        default_name = f"{report_name}{extension}"
+        default_name = f"{_safe_filename(report_name)}{extension}"
         
         # Диалог сохранения файла
         file_path, _ = QFileDialog.getSaveFileName(
@@ -550,6 +560,224 @@ class PBIRSOperations(BaseOperations):
             
         except Exception as e:
             self.main_window.log_message(f"✗ Ошибка при загрузке отчёта '{report_name}': {e}")
+
+    # ========== Пакетные действия / скачивание отмеченных ==========
+
+    @staticmethod
+    def _plan_ids(report):
+        ids = []
+        for plan in report.get('RefreshPlansList', []) or []:
+            pid = plan.get('Id') or plan.get('PlanId')
+            if pid:
+                ids.append(pid)
+        return ids
+
+    def refresh_reports_batch(self, reports):
+        """Немедленный запуск обновления для списка отчётов PBIRS."""
+        if not reports:
+            self.main_window.log_message("Не выбраны отчёты PBIRS для обновления")
+            return
+        client = self.main_window.client
+        if not client or not hasattr(client, 'execute_cache_refresh_plan'):
+            self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
+            return
+
+        started = 0
+        skipped = []
+        errors = []
+        for report in reports:
+            name = report.get('Name', 'Без имени')
+            plan_ids = self._plan_ids(report)
+            if not plan_ids:
+                skipped.append(name)
+                self.main_window.log_message(f"⚠ '{name}': пропущен, нет расписаний")
+                continue
+            for pid in plan_ids:
+                try:
+                    client.execute_cache_refresh_plan(pid)
+                    started += 1
+                    self.main_window.log_message(f"✓ '{name}': обновление запущено (план {pid})")
+                except Exception as e:
+                    errors.append(f"{name}: {e}")
+                    self.main_window.log_message(f"✗ '{name}': ошибка запуска: {e}")
+
+        summary = f"Запущено планов: {started} для {len(reports)} отчётов."
+        if skipped:
+            summary += f" Пропущено (нет расписаний): {len(skipped)}."
+        if errors:
+            summary += f" Ошибок: {len(errors)}."
+        self.main_window.log_message(summary)
+        if errors:
+            QMessageBox.warning(self.main_window, "Обновление отмеченных", summary + "\n" + "\n".join(errors))
+
+    def set_reports_enabled_batch(self, reports, enabled: bool):
+        """Включает/отключает расписания для списка отчётов PBIRS."""
+        if not reports:
+            self.main_window.log_message("Не выбраны отчёты PBIRS")
+            return
+        client = self.main_window.client
+        if not client or not hasattr(client, 'update_cache_refresh_plan'):
+            self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
+            return
+
+        action = "включение" if enabled else "отключение"
+        done = 0
+        skipped = []
+        errors = []
+        for report in reports:
+            name = report.get('Name', 'Без имени')
+            plan_ids = self._plan_ids(report)
+            if not plan_ids:
+                skipped.append(name)
+                continue
+            for pid in plan_ids:
+                try:
+                    client.update_cache_refresh_plan(pid, {"Enabled": bool(enabled)})
+                    done += 1
+                    self.main_window.log_message(f"✓ '{name}': {action} расписания выполнено")
+                except Exception as e:
+                    errors.append(f"{name}: {e}")
+                    self.main_window.log_message(f"✗ '{name}': ошибка ({action}): {e}")
+
+        summary = f"Расписаний обработано: {done} (отчётов: {len(reports)})"
+        if skipped:
+            summary += f", пропущено без расписаний: {len(skipped)}"
+        if errors:
+            summary += f", ошибок: {len(errors)}"
+        self.main_window.log_message(summary)
+        if errors:
+            QMessageBox.warning(self.main_window, "Расписания PBIRS", summary + "\n" + "\n".join(errors))
+
+    def download_reports_batch(self, reports):
+        """Пакетное скачивание отчётов PBIRS в выбранную папку."""
+        if not reports:
+            self.main_window.log_message("Не выбраны отчёты PBIRS для скачивания")
+            return
+        client = self.main_window.client
+        if not client or not hasattr(client, 'download_report_content'):
+            self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
+            return
+
+        directory = QFileDialog.getExistingDirectory(self.main_window, "Папка для сохранения отчётов")
+        if not directory:
+            return
+
+        saved = 0
+        errors = []
+        used_names = set()
+        for report in reports:
+            name = report.get('Name', 'Без имени') or 'report'
+            report_type = PowerBIReportServerClient.normalize_report_type(
+                report.get('ReportType', 'PowerBIReports')
+            )
+            extension = '.pbix' if report_type == 'PowerBIReports' else '.rdl'
+            safe_name = _safe_filename(name)
+            base_name = f"{safe_name}{extension}"
+            file_name = base_name
+            counter = 1
+            while file_name.lower() in used_names or os.path.exists(os.path.join(directory, file_name)):
+                file_name = f"{safe_name}_{counter}{extension}"
+                counter += 1
+            used_names.add(file_name.lower())
+            target = os.path.join(directory, file_name)
+            try:
+                content = client.download_report_content(report.get('Id', ''), report_type)
+                with open(target, 'wb') as f:
+                    f.write(content)
+                saved += 1
+                self.main_window.log_message(
+                    f"✓ '{name}' скачан: {target} ({len(content)} байт)"
+                )
+            except Exception as e:
+                errors.append(f"{name}: {e}")
+                self.main_window.log_message(f"✗ Ошибка скачивания '{name}': {e}")
+
+        summary = f"Скачано отчётов: {saved} из {len(reports)} в {directory}"
+        if errors:
+            summary += f". Ошибок: {len(errors)}"
+        self.main_window.log_message(summary)
+        if hasattr(self.main_window, 'show_toast'):
+            self.main_window.show_toast(summary, "success" if not errors else "error")
+        if errors:
+            QMessageBox.warning(self.main_window, "Скачивание отмеченных", summary + "\n" + "\n".join(errors))
+        else:
+            QMessageBox.information(self.main_window, "Скачивание отмеченных", summary)
+
+    def download_cloud_reports_batch(self, datasets):
+        """Скачивает .pbix для отчётов Power BI Service, связанных с выбранными датасетами."""
+        if not datasets:
+            self.main_window.log_message("Не выбраны датасеты для скачивания PBIX")
+            return
+        client = self.main_window.client
+        if not client or not hasattr(client, 'export_report_pbix'):
+            self.main_window.log_message("✗ Клиент Power BI не поддерживает экспорт PBIX")
+            return
+
+        directory = QFileDialog.getExistingDirectory(self.main_window, "Папка для сохранения PBIX")
+        if not directory:
+            return
+
+        saved = 0
+        errors = []
+        notes = []
+        used_names = set()
+        self.main_window.set_busy(True) if hasattr(self.main_window, 'set_busy') else None
+        try:
+            for ds in datasets:
+                ds_name = ds.get('name', 'Без имени') or 'dataset'
+                ws_id = ds.get('workspaceId') or ds.get('workspace_id') or self.main_window.current_workspace
+                ds_id = ds.get('id') or ds.get('datasetId')
+                if not ws_id or not ds_id:
+                    errors.append(f"{ds_name}: нет ID рабочей области или датасета")
+                    continue
+                try:
+                    reports = client.get_reports_in_workspace(ws_id)
+                except Exception as e:
+                    errors.append(f"{ds_name}: не удалось получить отчёты ({e})")
+                    self.main_window.log_message(f"✗ '{ds_name}': не удалось получить отчёты — {e}")
+                    continue
+                bound = [r for r in reports if r.get('datasetId') == ds_id]
+                if not bound:
+                    notes.append(f"{ds_name}: отчёт не найден (только модель данных) — PBIX недоступен")
+                    self.main_window.log_message(
+                        f"⚠ '{ds_name}': PBIX не скачан — в рабочей области нет отчёта на этом датасете"
+                    )
+                    continue
+                for rep in bound:
+                    rep_id = rep.get('id', '')
+                    rep_name = rep.get('name') or ds_name
+                    safe_name = _safe_filename(rep_name)
+                    file_name = f"{safe_name}.pbix"
+                    counter = 1
+                    while file_name.lower() in used_names or os.path.exists(os.path.join(directory, file_name)):
+                        file_name = f"{safe_name}_{counter}.pbix"
+                        counter += 1
+                    used_names.add(file_name.lower())
+                    target = os.path.join(directory, file_name)
+                    try:
+                        content = client.export_report_pbix(ws_id, rep_id)
+                        with open(target, 'wb') as f:
+                            f.write(content)
+                        saved += 1
+                        self.main_window.log_message(f"✓ '{rep_name}' скачан: {target} ({len(content)} байт)")
+                    except Exception as e:
+                        errors.append(f"{rep_name}: {e}")
+                        self.main_window.log_message(f"✗ Ошибка скачивания PBIX '{rep_name}': {e}")
+        finally:
+            if hasattr(self.main_window, 'set_busy'):
+                self.main_window.set_busy(False)
+
+        summary = f"Скачано PBIX: {saved} в {directory}"
+        if errors:
+            summary += f". Ошибок: {len(errors)}"
+        self.main_window.log_message(summary)
+        if hasattr(self.main_window, 'show_toast'):
+            self.main_window.show_toast(summary, "success" if saved and not errors else "error")
+        details = errors + notes
+        if details:
+            QMessageBox.warning(self.main_window, "Скачивание PBIX из облака", summary + "\n" + "\n".join(details))
+        else:
+            QMessageBox.information(self.main_window, "Скачивание PBIX из облака", summary)
 
     def check_pbirs_report_permissions(self, report_id: str) -> bool:
         """

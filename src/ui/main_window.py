@@ -9,15 +9,21 @@ import logging
 
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QSplitter, QStatusBar,
-    QTableWidgetItem, QDialog, QFormLayout, QLabel, QPushButton, QTextEdit
+    QTableWidgetItem, QDialog, QFormLayout, QLabel, QPushButton, QTextEdit,
+    QMessageBox, QApplication
 )
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QBrush
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QUrl
+from src.ui.widgets.components import PILL_ROLE, make_strip_icon, ToastNotification
+from PyQt5.QtGui import QBrush, QDesktopServices
 
 from src.ui.ui_components import UIComponents
 from src.ui.theme_colors import ThemeColors, apply_theme_to_app, get_active_theme
-from src.ui.themes import THEMES
+from src.ui.themes import THEMES, DEFAULT_THEME_NAME
 from src.ui.table_export import copy_table_to_clipboard_and_notify
+from src.core.settings_manager import SettingsManager
+from src.operations.notify_operations import NotifyOperations
+from src.utils.report_links import cloud_dataset_url, pbirs_base_url, pbirs_report_url
+from src.utils.stats_calculator import calc_refresh_state, format_duration
 
 # Импорт классов операций (после рефакторинга)
 from src.core.connection import ConnectionMethods
@@ -57,6 +63,9 @@ class PowerBIMonitorUI(QMainWindow):
         # Текущая тема интерфейса (имя темы; по умолчанию — тёмная Catppuccin Mocha)
         self.current_theme = list(THEMES.keys())[0]
         self.current_mode = None  # 'service' или 'server'
+        self._connected = False  # Флаг активного подключения
+        self._busy = False
+        self._toast = None
         self.debug_data_path = None  # Путь для сохранения сырых логов
         
         # Состояние сортировки для таблиц PBIRS
@@ -64,14 +73,27 @@ class PowerBIMonitorUI(QMainWindow):
         
         # Реестр «вкладка → таблица результатов» (заполняется в create_center_panel)
         self.result_tables = {}
+
+        # Настройки, отметки строк и защита от рекурсии при перерисовке таблиц
+        self.settings_manager = SettingsManager()
+        self.marked_ids = set()          # отмеченные датасеты (облако)
+        self.marked_pbirs_ids = set()    # отмеченные отчёты (PBIRS)
+        self._updating_tables = False
+        self.pbirs_reports = []
+        self.pbirs_folders = []
+        self.datasets = []
         
         # Инициализация компонентов UI
         self.ui_components = UIComponents(self)
         
         # Инициализация классов методов
         self._init_method_classes()
+
+        # Настройки применяем до построения UI (тема, путь сырых логов)
+        self._apply_pre_ui_settings()
         
         self.init_ui()
+        self.post_init_settings()
         self.initialize_backend()
     
     def _init_method_classes(self):
@@ -84,6 +106,26 @@ class PowerBIMonitorUI(QMainWindow):
         self.data_filtering_operations = DataFilteringOperations(self)
         self.refresh_operations = RefreshOperations(self)
         self.progress_manager = ProgressManager(self)
+        self.notify_operations = NotifyOperations(self)
+
+    def _apply_pre_ui_settings(self):
+        """Применяет настройки темы и сырых логов до создания интерфейса."""
+        data = self.settings_manager.all()
+        theme = data.get('theme')
+        if theme and theme in THEMES:
+            self.current_theme = theme
+        else:
+            self.current_theme = DEFAULT_THEME_NAME if DEFAULT_THEME_NAME in THEMES else list(THEMES.keys())[0]
+        if data.get('raw_logs_enabled'):
+            self.debug_data_path = data.get('raw_logs_path') or 'debug'
+        else:
+            self.debug_data_path = None
+
+    def post_init_settings(self):
+        """Применяет настройки после создания интерфейса (радио-интервал, таймер рассылки)."""
+        self.apply_settings()
+        if hasattr(self, 'notify_operations'):
+            self.notify_operations.start_timer()
     
     def _update_workspace_group_title(self):
         """Обновляет заголовок группы 'Рабочие области' в зависимости от текущего режима."""
@@ -139,7 +181,9 @@ class PowerBIMonitorUI(QMainWindow):
     def init_ui(self):
         """Инициализация пользовательского интерфейса."""
         self.setWindowTitle("Power BI Dataset Monitor & Manager")
-        self.setGeometry(100, 100, 1400, 800)
+        # Минимальный размер и адаптация под 1366×768
+        self.setMinimumSize(1160, 680)
+        self.setGeometry(60, 40, 1366, 740)
 
         # Применяем текущую тему оформления (Catppuccin)
         apply_theme_to_app(self.current_theme)
@@ -150,6 +194,8 @@ class PowerBIMonitorUI(QMainWindow):
         
         # Основной макет
         main_layout = QVBoxLayout(central_widget)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
         
         # Панель с отдельными кнопками (вместо панели инструментов)
         button_panel = self.ui_components.create_button_panel()
@@ -157,31 +203,32 @@ class PowerBIMonitorUI(QMainWindow):
         
         # Вертикальный разделитель для основной области и логов
         vertical_splitter = QSplitter(Qt.Vertical)
+        self.vertical_splitter = vertical_splitter
 
         # Горизонтальный разделитель для левой и центральной панели
         horizontal_splitter = QSplitter(Qt.Horizontal)
+        self.horizontal_splitter = horizontal_splitter
         
         # Левая панель (навигация)
         left_panel = self.ui_components.create_left_panel()
+        self.left_panel = left_panel
         horizontal_splitter.addWidget(left_panel)
         
         # Центральная панель (контент)
         center_panel = self.ui_components.create_center_panel()
         horizontal_splitter.addWidget(center_panel)
         
-        # Правая панель удалена по требованию
-        # right_panel = self.ui_components.create_right_panel()
-        # horizontal_splitter.addWidget(right_panel)
-        
-        horizontal_splitter.setSizes([300, 1100])
+        horizontal_splitter.setSizes([270, 1090])
+        horizontal_splitter.setStretchFactor(0, 0)
+        horizontal_splitter.setStretchFactor(1, 1)
         vertical_splitter.addWidget(horizontal_splitter)
         
-        # Панель логов (нижний блок)
+        # Панель логов (нижний блок, сжата до одной строки)
         logs_panel = self.ui_components.create_logs_panel()
         vertical_splitter.addWidget(logs_panel)
-        
-        # Установим начальные размеры: 70% для основной области, 30% для логов
-        vertical_splitter.setSizes([600, 200])
+        vertical_splitter.setStretchFactor(0, 1)
+        vertical_splitter.setStretchFactor(1, 0)
+        vertical_splitter.setSizes([820, 44])
         
         main_layout.addWidget(vertical_splitter)
         
@@ -200,7 +247,70 @@ class PowerBIMonitorUI(QMainWindow):
         
         # Обновляем видимость вкладок в соответствии с текущим режимом
         self.update_tabs_visibility()
-    
+        # Восстанавливаем ширины колонок и обновляем бейдж режима
+        self.restore_column_widths()
+        self.update_mode_badge()
+
+    # ========== Настройки ==========
+
+    def show_settings(self):
+        """Открывает окно настроек."""
+        from src.ui.settings_dialog import SettingsDialog
+        dialog = SettingsDialog(self, self.settings_manager, main_window=self)
+        dialog.exec()
+
+    def apply_settings(self):
+        """Применяет сохранённые настройки к интерфейсу и бэкенду."""
+        try:
+            data = self.settings_manager.all()
+
+            theme = data.get('theme')
+            if theme and theme in THEMES and theme != self.current_theme:
+                self.current_theme = theme
+                apply_theme_to_app(theme)
+                if getattr(self, 'dataset_table', None) is not None and getattr(self, 'datasets', None):
+                    try:
+                        self.update_dataset_table(self.datasets)
+                    except Exception:
+                        pass
+                if getattr(self, 'log_handler', None) is not None:
+                    try:
+                        self.log_handler.set_theme(theme)
+                    except Exception:
+                        pass
+                if hasattr(self, 'update_mode_badge'):
+                    self.update_mode_badge()
+
+            if data.get('raw_logs_enabled'):
+                self.debug_data_path = data.get('raw_logs_path') or 'debug'
+            else:
+                self.debug_data_path = None
+            client = getattr(self, 'client', None)
+            if client is not None and hasattr(client, 'set_debug_path'):
+                try:
+                    client.set_debug_path(self.debug_data_path)
+                except Exception:
+                    pass
+
+            interval = data.get('monitor_interval_sec', 30)
+            radios = {15: getattr(self, 'monitor_radio_15', None),
+                      30: getattr(self, 'monitor_radio_30', None),
+                      60: getattr(self, 'monitor_radio_60', None)}
+            radio = radios.get(interval) or radios.get(30)
+            if radio is not None:
+                for r in radios.values():
+                    if r is not None:
+                        r.blockSignals(True)
+                        r.setChecked(r is radio)
+                        r.blockSignals(False)
+                if hasattr(self, '_update_monitor_group_title'):
+                    self._update_monitor_group_title()
+
+            if hasattr(self, 'notify_operations'):
+                self.notify_operations.apply_settings()
+        except Exception as e:
+            logger.error("Ошибка применения настроек: %s", e)
+
     # Делегирование методов классам методов
     
     def setup_log_handler(self):
@@ -220,16 +330,16 @@ class PowerBIMonitorUI(QMainWindow):
         # Создаем обработчик и привязываем к logs_text
         handler = QTextEditLogHandler(self.logs_text)
         handler.setLevel(logging.INFO)
-        formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-        handler.setFormatter(formatter)
+        handler.set_theme(self.current_theme)
+        self.log_handler = handler
         
         # Добавляем обработчик к корневому логгеру
         root_logger = logging.getLogger()
+        if root_logger.level == logging.NOTSET or root_logger.level > logging.INFO:
+            root_logger.setLevel(logging.INFO)
         root_logger.addHandler(handler)
         
-        # Также добавим обработчик к логгеру этого модуля
-        logger.addHandler(handler)
-        
+        # Сообщения модуля доходят до root-логгера по propagate — без повторного добавления
         logger.info("Обработчик логов для UI настроен.")
     
     def initialize_backend(self):
@@ -302,9 +412,23 @@ class PowerBIMonitorUI(QMainWindow):
             return
         
         table = self.pbirs_reports_table
+        self._updating_tables = True
         table.setRowCount(0)
         
         if not reports:
+            self._updating_tables = False
+            self.update_pbirs_stats([])
+            self._update_pbirs_counts(0)
+            if hasattr(self, 'pbirs_reports_stack'):
+                empty = self.pbirs_reports_empty
+                total_all = len(getattr(self, 'pbirs_reports', []) or [])
+                if getattr(self, '_connected', False) and total_all > 0:
+                    empty.set_state('not_found')
+                elif getattr(self, '_connected', False):
+                    empty.set_state('no_data')
+                else:
+                    empty.set_state('disconnected')
+                self.pbirs_reports_stack.setCurrentIndex(0)
             return
         
         # Обогащаем данные отчетов, если они еще не обогащены
@@ -343,26 +467,35 @@ class PowerBIMonitorUI(QMainWindow):
         table.setRowCount(len(filtered_reports))
         
         for row, report in enumerate(filtered_reports):
-            # Колонка 0: Папка
+            # Колонка 0: отметка строки (галочка)
+            mark_item = QTableWidgetItem("")
+            mark_item.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            report_id = report.get('Id', '')
+            mark_item.setCheckState(
+                Qt.Checked if report_id in self.marked_pbirs_ids else Qt.Unchecked
+            )
+            table.setItem(row, 0, mark_item)
+
+            # Колонка 1: Папка
             folder = report.get('FolderDisplay', '/')
-            table.setItem(row, 0, QTableWidgetItem(folder))
+            table.setItem(row, 1, QTableWidgetItem(folder))
             
-            # Колонка 1: Название отчёта
+            # Колонка 2: Название отчёта
             name = report.get('Name', 'Без имени')
-            table.setItem(row, 1, QTableWidgetItem(name))
+            table.setItem(row, 2, QTableWidgetItem(name))
             
-            # Колонка 2: Размер в МБ
+            # Колонка 3: Размер в МБ
             size_display = report.get('SizeDisplay', '0 МБ')
-            table.setItem(row, 2, QTableWidgetItem(size_display))
+            table.setItem(row, 3, QTableWidgetItem(size_display))
             
-            # Колонка 3: Тип отчёта
+            # Колонка 4: Тип отчёта
             report_type_display = report.get('ReportTypeDisplay', 'Unknown')
-            table.setItem(row, 3, QTableWidgetItem(report_type_display))
+            table.setItem(row, 4, QTableWidgetItem(report_type_display))
             
-            # Колонка 4: Источники данных (полный текст + tooltip)
+            # Колонка 5: Источники данных (полный текст + tooltip)
             sources_brief = report.get('DataSourcesBrief', 'Нет источников')
             sources_item = QTableWidgetItem(sources_brief)
-            table.setItem(row, 4, sources_item)
+            table.setItem(row, 5, sources_item)
             # Tooltip с полными ConnectionString
             data_sources = report.get('DataSourcesList', [])
             if data_sources:
@@ -376,7 +509,7 @@ class PowerBIMonitorUI(QMainWindow):
                 if tooltip_lines:
                     sources_item.setToolTip("Полные строки подключения:\n" + "\n".join(tooltip_lines))
             
-            # Колонка 5: Последний статус (полный текст + tooltip)
+            # Колонка 6: Последний статус (полный текст + tooltip)
             last_status = report.get('LastStatus', 'Не запускался')
             last_run_time = report.get('LastRunTime')
             # Если есть планы обновления, но нет времени последнего запуска, показываем "Новое расписание обновления"
@@ -385,33 +518,66 @@ class PowerBIMonitorUI(QMainWindow):
             
             status_item = QTableWidgetItem(last_status)
             status_item.setToolTip(f"{last_status}")
-            table.setItem(row, 5, status_item)
+            table.setItem(row, 6, status_item)
             
-            # Колонка 6: Последнее обновление (полный формат)
+            # Колонка 7: Последнее обновление (полный формат)
             last_run_display = report.get('LastRunDisplayFull', report.get('LastRunDisplay', 'Никогда'))
-            table.setItem(row, 6, QTableWidgetItem(last_run_display))
+            table.setItem(row, 7, QTableWidgetItem(last_run_display))
             
-            # Колонка 7: Следующее обновление (детализированный формат)
+            # Колонка 8: Следующее обновление (детализированный формат)
             next_run_display = report.get('NextRunDisplayDetailed', report.get('NextRunDisplay', 'Не запланировано'))
-            table.setItem(row, 7, QTableWidgetItem(next_run_display))
+            table.setItem(row, 8, QTableWidgetItem(next_run_display))
             
-            # Сохраняем полные данные отчета в userData для доступа при двойном клике
-            table.item(row, 0).setData(Qt.UserRole, report)
+            # Сохраняем полные данные отчета в userData (колонка 2 — Название)
+            table.item(row, 2).setData(Qt.UserRole, report)
 
-            # Цветовое выделение строки отчёта PBIRS
-            background_color = ThemeColors.get_pbirs_background_color(report, self.current_theme)
-            if background_color:
-                brush = QBrush(background_color)
-                for col in range(table.columnCount()):
-                    item = table.item(row, col)
-                    if item:
-                        item.setBackground(brush)
+            # Колонка 9: прямая ссылка на отчёт
+            try:
+                report_url = self.get_report_url(report) or ''
+            except Exception:
+                report_url = ''
+            url_item = QTableWidgetItem(report_url)
+            if report_url:
+                url_item.setToolTip(report_url)
+                url_item.setForeground(QBrush(ThemeColors.get_link_color(self.current_theme)))
+                font = url_item.font()
+                font.setUnderline(True)
+                url_item.setFont(font)
+            table.setItem(row, 9, url_item)
+
+            # Числа и даты — по правому краю
+            for _col in (3, 7, 8):
+                _it = table.item(row, _col)
+                if _it:
+                    _it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+            # Статус — «пилюля»
+            status_item.setData(PILL_ROLE, ThemeColors.pbirs_status_kind(report))
+
+            # Спокойный статус: цветная полоса 4 px слева, без заливки строки
+            kind = ThemeColors.pbirs_row_kind(report)
+            if kind in ('error', 'no_schedule'):
+                folder_item = table.item(row, 1)
+                if folder_item:
+                    folder_item.setIcon(make_strip_icon(
+                        ThemeColors.get_status_color(kind, self.current_theme)
+                    ))
         
-        # Автоматически подгоняем ширину колонок
-        #table.resizeColumnsToContents()
+        self._updating_tables = False
+        self._update_pbirs_counts(len(filtered_reports))
+        if hasattr(self, 'pbirs_reports_stack'):
+            self.pbirs_reports_stack.setCurrentIndex(1 if filtered_reports else 0)
+            if not filtered_reports:
+                self.pbirs_reports_empty.set_state('not_found')
         
         # Обновляем статистику PBIRS на основе отфильтрованных данных
         self.update_pbirs_stats(filtered_reports)
+        # Уведомления об ошибках (если включены в настройках)
+        if hasattr(self, 'notify_operations'):
+            try:
+                self.notify_operations.check_errors(filtered_reports)
+            except Exception:
+                pass
     
     def update_pbirs_sources_table(self, sources_data, report_filter=None, source_filter=None, kind_filter=None, user_filter=None):
         """
@@ -641,7 +807,8 @@ class PowerBIMonitorUI(QMainWindow):
     def update_pbirs_stats(self, reports):
         """
         Обновляет блок статистики PBIRS на основе отфильтрованных данных.
-        Считает: всего отчётов, с ошибками, общий размер в МБ.
+        Считает: всего отчётов, с ошибками, общий размер в МБ,
+        обновления за сутки и состояние расписаний.
         
         Args:
             reports: Список отфильтрованных отчётов PBIRS
@@ -673,6 +840,39 @@ class PowerBIMonitorUI(QMainWindow):
         self.pbirs_stats_total.setText(f"Всего: {total}")
         self.pbirs_stats_errors.setText(f"С ошибками: {errors}")
         self.pbirs_stats_size.setText(f"Общий размер: {total_size_mb:.1f} МБ")
+
+        stats = calc_refresh_state(reports, 'server')
+        if hasattr(self, 'pbirs_stats_today'):
+            self.pbirs_stats_today.setText(
+                f"Сегодня OK: {stats['today_ok']} / ошибок: {stats['today_failed']}"
+            )
+        if hasattr(self, 'pbirs_stats_state'):
+            self.pbirs_stats_state.setText(
+                f"Обновились: {stats['refreshed']} / нет расписания: {stats['no_schedule']}"
+            )
+
+        # KPI-карточки на вкладке «Отчёты PBIRS»
+        cards = getattr(self, 'pbirs_kpi_cards', {})
+        if cards:
+            if 'total' in cards:
+                cards['total'].set_value(str(total))
+                cards['total'].set_tooltip(f"Все отчёты. Общий размер: {total_size_mb:.1f} МБ")
+            if 'refreshed' in cards:
+                cards['refreshed'].set_value(str(stats['refreshed']))
+            if 'errors' in cards:
+                cards['errors'].set_value(str(errors))
+            if 'no_schedule' in cards:
+                cards['no_schedule'].set_value(str(stats['no_schedule']))
+            if 'today' in cards:
+                cards['today'].set_value(f"{stats['today_ok']} / {stats['today_failed']}")
+
+    def _update_pbirs_counts(self, shown):
+        """Обновляет счётчик «Показано N из M» для отчётов PBIRS."""
+        label = getattr(self, 'pbirs_count_label', None)
+        if label is None:
+            return
+        total_all = len(getattr(self, 'pbirs_reports', []) or [])
+        label.setText(f"Показано {shown} из {total_all}")
     
     def update_tabs_visibility(self):
         """
@@ -684,23 +884,27 @@ class PowerBIMonitorUI(QMainWindow):
             return
         
         if self.current_mode == 'server':
-            # Скрываем вкладки 0 и 1, показываем вкладки 2, 3 и 4
+            # Скрываем вкладки 0, 1 и 5, показываем вкладки 2, 3 и 4
             self.tab_widget.setTabVisible(0, False)  # Обзор
             self.tab_widget.setTabVisible(1, False)  # Детали (облачная версия)
             self.tab_widget.setTabVisible(2, True)   # Отчёты PBIRS
             self.tab_widget.setTabVisible(3, True)   # Источники PBIRS
             self.tab_widget.setTabVisible(4, True)   # Детали PBIRS
+            if self.tab_widget.count() > 5:
+                self.tab_widget.setTabVisible(5, False)  # История
         else:
-            # Показываем вкладки 0 и 1, скрываем вкладки 2, 3 и 4
+            # Показываем вкладки 0, 1 и 5, скрываем вкладки 2, 3 и 4
             self.tab_widget.setTabVisible(0, True)
             self.tab_widget.setTabVisible(1, True)
             self.tab_widget.setTabVisible(2, False)
             self.tab_widget.setTabVisible(3, False)
             self.tab_widget.setTabVisible(4, False)
+            if self.tab_widget.count() > 5:
+                self.tab_widget.setTabVisible(5, True)
         
-        # Показываем/скрываем блок статистики PBIRS в зависимости от режима
+        # Блок статистики PBIRS в углу скрыт: статистика показывается в KPI-карточках
         if hasattr(self, 'pbirs_stats_widget'):
-            self.pbirs_stats_widget.setVisible(self.current_mode == 'server')
+            self.pbirs_stats_widget.setVisible(False)
     
     def set_pbirs_filters_visible(self, visible: bool):
         """Переключает видимость PBIRS-фильтров в левой панели.
@@ -794,8 +998,8 @@ class PowerBIMonitorUI(QMainWindow):
         if row < 0 or row >= table.rowCount():
             return
         
-        # Получаем данные отчета из userData
-        item = table.item(row, 0)
+        # Получаем данные отчета из userData (колонка 2 — Название)
+        item = table.item(row, 2)
         if not item:
             return
         
@@ -864,7 +1068,7 @@ class PowerBIMonitorUI(QMainWindow):
         row = table.currentRow()
         if row < 0:
             return None
-        item = table.item(row, 0)
+        item = table.item(row, 2)
         if item is None:
             return None
         return item.data(Qt.UserRole)
@@ -894,7 +1098,187 @@ class PowerBIMonitorUI(QMainWindow):
     def upload_pbirs_report(self):
         """Загрузка .pbix-отчёта на сервер PBIRS."""
         return self.pbirs_operations.upload_pbirs_report()
-    
+
+    # ========== Отметки строк ==========
+
+    def on_mark_changed(self, item):
+        """Обработчик изменения галочки в таблице датасетов или отчётов PBIRS."""
+        if self._updating_tables or item is None:
+            return
+        table = item.tableWidget()
+        if table is getattr(self, 'dataset_table', None) and item.column() == 0:
+            id_item = table.item(item.row(), 3)
+            dataset_id = id_item.text() if id_item else ''
+            if dataset_id:
+                if item.checkState() == Qt.Checked:
+                    self.marked_ids.add(dataset_id)
+                else:
+                    self.marked_ids.discard(dataset_id)
+        elif table is getattr(self, 'pbirs_reports_table', None) and item.column() == 0:
+            first = table.item(item.row(), 2)
+            report = first.data(Qt.UserRole) if first else None
+            if report:
+                report_id = report.get('Id', '')
+                if report_id:
+                    if item.checkState() == Qt.Checked:
+                        self.marked_pbirs_ids.add(report_id)
+                    else:
+                        self.marked_pbirs_ids.discard(report_id)
+        self.update_marked_status()
+        if getattr(self, 'filter_only_marked', None) is not None and self.filter_only_marked.isChecked():
+            QTimer.singleShot(0, self.apply_filters)
+
+    def update_marked_status(self):
+        """Показывает количество отмеченных строк в статус-баре."""
+        if not hasattr(self, 'status_bar'):
+            return
+        count = len(self.marked_pbirs_ids) if self.current_mode == 'server' else len(self.marked_ids)
+        self.status_bar.showMessage(f"Отмечено: {count}", 3000)
+
+    def mark_visible_rows(self):
+        """Отмечает все видимые строки активной таблицы."""
+        if self.current_mode == 'server':
+            table = getattr(self, 'pbirs_reports_table', None)
+            if table is None:
+                return
+            for row in range(table.rowCount()):
+                first = table.item(row, 2)
+                report = first.data(Qt.UserRole) if first else None
+                if report and report.get('Id'):
+                    self.marked_pbirs_ids.add(report['Id'])
+        else:
+            table = getattr(self, 'dataset_table', None)
+            if table is None:
+                return
+            for row in range(table.rowCount()):
+                id_item = table.item(row, 3)
+                if id_item and id_item.text():
+                    self.marked_ids.add(id_item.text())
+        self.log_message(f"Отмечено строк: {len(self.marked_pbirs_ids) if self.current_mode == 'server' else len(self.marked_ids)}")
+        self.apply_filters()
+
+    def clear_marks(self):
+        """Снимает все отметки в текущем режиме."""
+        if self.current_mode == 'server':
+            self.marked_pbirs_ids.clear()
+        else:
+            self.marked_ids.clear()
+        self.log_message("Все отметки сняты")
+        self.apply_filters()
+
+    # ========== Прямые ссылки ==========
+
+    def open_url(self, url):
+        """Открывает ссылку в браузере."""
+        if not url:
+            self.log_message("Ссылка недоступна")
+            return
+        QDesktopServices.openUrl(QUrl(url))
+        self.log_message(f"Открыто в браузере: {url}")
+
+    def get_dataset_url(self, dataset):
+        """Возвращает ссылку на датасет в Power BI Service."""
+        if not dataset:
+            return None
+        workspace_id = (dataset.get('workspaceId') or dataset.get('workspace_id')
+                        or dataset.get('workspace') or self.current_workspace)
+        return cloud_dataset_url(workspace_id, dataset.get('id'))
+
+    def open_selected_dataset_link(self, datasets=None):
+        """Открывает ссылку на выбранный (или первый отмеченный) датасет."""
+        dataset = None
+        if datasets:
+            dataset = datasets[0] if isinstance(datasets, (list, tuple)) else datasets
+        elif self.current_dataset:
+            dataset = self.current_dataset
+        if dataset is None:
+            self.log_message("Не выбран датасет для открытия ссылки")
+            return
+        url = self.get_dataset_url(dataset)
+        if url:
+            self.open_url(url)
+        else:
+            self.log_message("Не удалось построить ссылку на датасет")
+
+    def get_report_url(self, report):
+        """Возвращает ссылку на отчёт PBIRS."""
+        if not report:
+            return None
+        base = pbirs_base_url(getattr(self, 'client', None))
+        if not base:
+            base = 'http://localhost/Reports'
+        report_type = report.get('ReportType', 'PowerBIReports')
+        if report_type == 'SSRSReport' or report.get('Type') == 'PaginatedReport':
+            api_type = 'Reports'
+        else:
+            api_type = 'PowerBIReports'
+        return pbirs_report_url(base, report.get('Path', ''), api_type)
+
+    def open_selected_pbirs_report_link(self):
+        """Открывает ссылку на выбранный отчёт PBIRS."""
+        report = self._get_current_pbirs_report()
+        if not report:
+            self.log_message("Не выбран отчёт PBIRS")
+            return
+        url = self.get_report_url(report)
+        if url:
+            self.open_url(url)
+        else:
+            self.log_message("Не удалось построить ссылку на отчёт")
+
+    def on_table_cell_clicked(self, row, col):
+        """Клик по ячейке таблицы: клик по столбцу «Ссылка» открывает ссылку."""
+        sender = self.sender()
+        if sender is getattr(self, 'dataset_table', None) and col == 8:
+            item = sender.item(row, col)
+            url = item.text().strip() if item else ''
+        elif sender is getattr(self, 'pbirs_reports_table', None) and col == 9:
+            item = sender.item(row, col)
+            url = item.text().strip() if item else ''
+        else:
+            return
+        if url:
+            self.open_url(url)
+
+    # ========== Пакетные действия / скачивание PBIRS ==========
+
+    def refresh_pbirs_reports_batch(self, reports):
+        return self.pbirs_operations.refresh_reports_batch(reports)
+
+    def set_pbirs_reports_enabled_batch(self, reports, enabled):
+        return self.pbirs_operations.set_reports_enabled_batch(reports, enabled)
+
+    def download_pbirs_reports_batch(self, reports):
+        return self.pbirs_operations.download_reports_batch(reports)
+
+    def download_cloud_reports_batch(self, datasets):
+        """Скачивает .pbix для отчётов облака, связанных с датасетами."""
+        return self.pbirs_operations.download_cloud_reports_batch(datasets)
+
+    def sync_report_name_filter(self, text, source=None):
+        """Синхронизирует общий фильтр по названию отчёта на всех вкладках PBIRS."""
+        text = text or ''
+        self._shared_report_filter = text
+        for name in ('pbirs_report_name_filter', 'pbirs_sources_report_filter',
+                     'pbirs_details_name_filter'):
+            edit = getattr(self, name, None)
+            if edit is None or edit is source:
+                continue
+            if edit.text() != text:
+                edit.blockSignals(True)
+                edit.setText(text)
+                edit.blockSignals(False)
+
+    def get_shared_report_name_filter(self):
+        """Возвращает текст общего фильтра по названию отчёта (без пробелов по краям)."""
+        field = getattr(self, 'pbirs_report_name_filter', None)
+        if field is not None:
+            return field.text().strip()
+        return (getattr(self, '_shared_report_filter', '') or '').strip()
+
+    def edit_pbirs_schedule(self):
+        return self.ui_operations.edit_pbirs_schedule()
+
     def copy_active_table_to_excel(self):
         """
         Копирует содержимое активной вкладки результатов в буфер обмена
@@ -913,8 +1297,10 @@ class PowerBIMonitorUI(QMainWindow):
         tab_name = self.tab_widget.tabText(current_index) if hasattr(self, 'tab_widget') else ''
         if count > 0:
             self.log_message(f"Скопировано в буфер обмена: {count} строк (вкладка «{tab_name}»)")
+            self.show_toast(f"Скопировано строк: {count}", "success")
         else:
             self.log_message("Таблица пуста — скопированы только заголовки")
+            self.show_toast("Таблица пуста", "info")
     
     def show_report_details_dialog(self, report_data):
         """Открывает диалоговое окно с детальной информацией об отчете."""
@@ -1092,14 +1478,13 @@ class PowerBIMonitorUI(QMainWindow):
 
     def toggle_theme(self, state):
         """
-        Переключает тему интерфейса между светлой и тёмной.
+        Переключает тему интерфейса между светлой и тёмной (совместимость).
 
         Args:
             state: Состояние чекбокса (0 - выключено/светлая, 2 - включено/тёмная)
         """
         dark_enabled = state == 2  # Qt.Checked == 2
         theme_names = list(THEMES.keys())
-        # Индексируем: [0] - тёмная (первая), [1] - светлая
         new_theme = theme_names[0] if dark_enabled else theme_names[-1]
         self.current_theme = new_theme
         apply_theme_to_app(new_theme)
@@ -1232,6 +1617,216 @@ class PowerBIMonitorUI(QMainWindow):
             else:
                 # Если опция не найдена, устанавливаем по умолчанию
                 self.schedule_notify_combo.setCurrentIndex(0)
+
+    # ========== Новые элементы UI: KPI, бейдж режима, логи, уведомления ==========
+
+    def update_mode_badge(self):
+        """Обновляет цветной бейдж режима «Облако» / «Сервер» в шапке."""
+        badge = getattr(self, 'mode_badge', None)
+        if badge is None:
+            return
+        if not getattr(self, '_connected', False):
+            text, mode = "Не подключено", "off"
+        elif self.current_mode == 'server':
+            text, mode = "Сервер", "server"
+        else:
+            text, mode = "Облако", "cloud"
+        badge.setText(text)
+        badge.setProperty("mode", mode)
+        badge.style().unpolish(badge)
+        badge.style().polish(badge)
+
+    def on_kpi_clicked(self, key):
+        """Клик по KPI-карточке включает соответствующий фильтр."""
+        if key == 'duration':
+            if hasattr(self, 'tab_widget'):
+                for idx in range(self.tab_widget.count()):
+                    if (self.tab_widget.tabText(idx) == 'История'
+                            and self.tab_widget.isTabVisible(idx)):
+                        self.tab_widget.setCurrentIndex(idx)
+                        break
+            return
+
+        if self.current_mode == 'server':
+            mapping = {
+                'refreshed': getattr(self, 'filter_pbirs_success', None),
+                'errors': getattr(self, 'filter_pbirs_errors', None),
+                'no_schedule': getattr(self, 'filter_pbirs_no_schedule', None),
+                'today': getattr(self, 'filter_pbirs_errors', None),
+            }
+            all_filters = [
+                getattr(self, 'filter_pbirs_no_schedule', None),
+                getattr(self, 'filter_pbirs_no_auth', None),
+                getattr(self, 'filter_pbirs_success', None),
+                getattr(self, 'filter_pbirs_errors', None),
+                getattr(self, 'filter_pbirs_in_progress', None),
+                getattr(self, 'filter_pbirs_same_time', None),
+            ]
+        else:
+            mapping = {
+                'refreshed': getattr(self, 'filter_refreshed_today', None),
+                'errors': getattr(self, 'filter_errors', None),
+                'no_schedule': getattr(self, 'filter_no_schedule', None),
+                'today': getattr(self, 'filter_errors', None),
+            }
+            all_filters = [
+                getattr(self, 'filter_enabled', None),
+                getattr(self, 'filter_recent', None),
+                getattr(self, 'filter_errors', None),
+                getattr(self, 'filter_except_not_use', None),
+                getattr(self, 'filter_in_progress', None),
+                getattr(self, 'filter_no_schedule', None),
+                getattr(self, 'filter_refreshed_today', None),
+            ]
+
+        if key == 'total':
+            for cb in all_filters:
+                if cb is not None:
+                    cb.blockSignals(True)
+                    cb.setChecked(False)
+                    cb.blockSignals(False)
+            for edit in (getattr(self, 'dataset_name_filter', None),
+                         getattr(self, 'pbirs_report_name_filter', None)):
+                if edit is not None:
+                    edit.blockSignals(True)
+                    edit.clear()
+                    edit.blockSignals(False)
+            if hasattr(self, 'sync_report_name_filter'):
+                self.sync_report_name_filter('')
+            self.apply_filters()
+            return
+
+        target = mapping.get(key)
+        if target is None:
+            return
+        target.blockSignals(True)
+        target.setChecked(not target.isChecked())
+        target.blockSignals(False)
+        self.apply_filters()
+
+    def toggle_sidebar(self):
+        """Сворачивает или разворачивает левую панель."""
+        panel = getattr(self, 'left_panel', None)
+        if panel is not None:
+            panel.setVisible(not panel.isVisible())
+
+    def set_busy(self, busy: bool):
+        """Блокирует кнопки на время операции и включает курсор ожидания."""
+        self._busy = bool(busy)
+        for btn in getattr(self, 'action_buttons', []) or []:
+            if btn is not None:
+                btn.setEnabled(not busy)
+        if busy:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            if hasattr(self, 'status_bar'):
+                self.status_bar.showMessage("Выполняется операция...")
+        else:
+            while QApplication.overrideCursor() is not None:
+                QApplication.restoreOverrideCursor()
+
+    def show_toast(self, text: str, kind: str = "info", timeout_ms: int = 3000):
+        """Показывает короткое всплывающее уведомление внизу справа."""
+        try:
+            if getattr(self, '_toast', None) is not None:
+                try:
+                    self._toast.close()
+                except Exception:
+                    pass
+            self._toast = ToastNotification(self, text, kind, timeout_ms)
+        except Exception:
+            if hasattr(self, 'status_bar'):
+                self.status_bar.showMessage(text, timeout_ms)
+
+    def toggle_logs_panel(self):
+        """Разворачивает или сворачивает панель логов."""
+        self.logs_expanded = not getattr(self, 'logs_expanded', False)
+        if hasattr(self, 'logs_text'):
+            self.logs_text.setVisible(self.logs_expanded)
+        btn = getattr(self, 'logs_toggle_btn', None)
+        if btn is not None:
+            btn.setText("▾ Логи" if self.logs_expanded else "▸ Логи")
+        splitter = getattr(self, 'vertical_splitter', None)
+        if splitter is not None:
+            total = sum(splitter.sizes()) or 800
+            if self.logs_expanded:
+                h = max(160, int(total * 0.32))
+                splitter.setSizes([max(200, total - h), h])
+            else:
+                splitter.setSizes([max(200, total - 44), 44])
+
+    def on_log_filter_changed(self, idx=None):
+        """Применяет фильтр уровня логов."""
+        combo = getattr(self, 'logs_filter_combo', None)
+        key = combo.currentData() if combo is not None else ""
+        handler = getattr(self, 'log_handler', None)
+        if handler is not None:
+            handler.set_filter(key or "")
+
+    def copy_logs(self):
+        """Копирует содержимое логов в буфер обмена."""
+        text = self.logs_text.toPlainText() if hasattr(self, 'logs_text') else ''
+        QApplication.clipboard().setText(text)
+        self.show_toast("Логи скопированы", "success")
+
+    def clear_logs(self):
+        """Очищает панель логов."""
+        if hasattr(self, 'logs_text'):
+            self.logs_text.clear()
+        handler = getattr(self, 'log_handler', None)
+        if handler is not None:
+            handler.clear()
+        self.show_toast("Логи очищены", "info")
+
+    def set_compact_view(self, table, compact: bool):
+        """Переключает компактный вид таблицы."""
+        if table is None:
+            return
+        header = table.verticalHeader()
+        header.setVisible(not compact)
+        header.setDefaultSectionSize(24 if compact else 34)
+        table.setWordWrap(not compact)
+
+    def save_column_widths(self):
+        """Сохраняет ширины колонок таблиц в настройки."""
+        try:
+            data = {}
+            for name in ('dataset_table', 'pbirs_reports_table',
+                         'pbirs_sources_table', 'pbirs_refresh_plans_table',
+                         'history_table'):
+                table = getattr(self, name, None)
+                if table is None:
+                    continue
+                data[name] = [table.columnWidth(i) for i in range(table.columnCount())]
+            self.settings_manager.set('table_columns', data)
+            self.settings_manager.save()
+        except Exception as e:
+            logger.error("Не удалось сохранить ширины колонок: %s", e)
+
+    def restore_column_widths(self):
+        """Восстанавливает сохранённые ширины колонок таблиц."""
+        try:
+            data = self.settings_manager.all().get('table_columns') or {}
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            return
+        from PyQt5.QtWidgets import QHeaderView
+        for name, widths in data.items():
+            table = getattr(self, name, None)
+            if table is None or not isinstance(widths, list):
+                continue
+            header = table.horizontalHeader()
+            for col, w in enumerate(widths[:table.columnCount()]):
+                if col == 0 or not isinstance(w, int) or w <= 0:
+                    continue
+                if header.sectionResizeMode(col) == QHeaderView.Fixed:
+                    continue
+                header.setSectionResizeMode(col, QHeaderView.Interactive)
+                table.setColumnWidth(col, w)
+
+    def closeEvent(self, event):
+        self.save_column_widths()
+        super(PowerBIMonitorUI, self).closeEvent(event)
 
     def _clear_schedule_ui(self):
         """Сбрасывает элементы управления расписанием в состояние по умолчанию."""

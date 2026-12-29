@@ -112,6 +112,12 @@ class DatasetDetailsDialog(QDialog):
         self.detail_last_refresh_details = QLabel("-")
         right_form.addRow("Детали последнего обновления:", self.detail_last_refresh_details)
 
+        self.detail_link = QLabel("-")
+        self.detail_link.setOpenExternalLinks(True)
+        self.detail_link.setTextFormat(Qt.RichText)
+        self.detail_link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        right_form.addRow("Ссылка:", self.detail_link)
+
         # Добавляем формы в горизонтальный layout
         layout.addLayout(left_form)
 
@@ -191,6 +197,18 @@ class DatasetDetailsDialog(QDialog):
         self.detail_schedule.setText(schedule_text)
         self.detail_auto_refresh.setText(auto_refresh_status)
         self.detail_last_refresh_details.setText(last_refresh_details)
+
+        # Прямая ссылка на датасет в Power BI
+        url = None
+        if hasattr(self.main, 'get_dataset_url'):
+            try:
+                url = self.main.get_dataset_url(dataset)
+            except Exception:
+                url = None
+        if url:
+            self.detail_link.setText(f'<a href="{url}">Открыть в Power BI</a>')
+        else:
+            self.detail_link.setText("—")
 
     def _create_schedule_block(self, parent_layout: QVBoxLayout):
         """Создает блок управления расписанием (дни, время, настройки)."""

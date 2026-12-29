@@ -484,6 +484,17 @@ class PowerBIReportServerClient:
 
     # ========== Методы управления отчётами ==========
 
+    @staticmethod
+    def normalize_report_type(report_type: str) -> str:
+        """Приводит ReportType к имени коллекции API: PowerBIReports или Reports."""
+        rt = str(report_type or '').strip()
+        low = rt.lower()
+        if 'powerbi' in low:
+            return 'PowerBIReports'
+        if rt in ('Reports', 'Report', 'SSRSReport', 'PaginatedReport') or 'report' in low or 'ssrs' in low:
+            return 'Reports'
+        return 'PowerBIReports'
+
     def download_report_content(self, report_id: str, report_type: str = "PowerBIReports") -> bytes:
         """
         Скачивает содержимое отчёта (бинарный файл .pbix или .rdl).
@@ -498,6 +509,7 @@ class PowerBIReportServerClient:
         Raises:
             APIRequestError: При ошибке запроса
         """
+        report_type = self.normalize_report_type(report_type)
         endpoint = f"{report_type}({report_id})/Content/$value"
         url = f"{self.base_url}/{endpoint}"
         
@@ -533,6 +545,7 @@ class PowerBIReportServerClient:
         Raises:
             APIRequestError: При ошибке запроса
         """
+        report_type = self.normalize_report_type(report_type)
         endpoint = f"{report_type}({report_id})"
         logger.info(f"Удаление отчёта {report_id} (тип: {report_type})")
         self._make_request(endpoint, method="DELETE")

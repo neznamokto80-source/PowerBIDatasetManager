@@ -131,6 +131,35 @@ def enrich_report_data(report: Dict[str, Any]) -> Dict[str, Any]:
                 next_run_display = plan_next_run
     
     enriched['RefreshPlansDetails'] = enriched_plans
+
+    # Статистика обновлений за сутки и длительность (из истории планов)
+    try:
+        from .stats_calculator import calc_today_stats
+        runs_ok = 0
+        runs_failed = 0
+        durations = []
+        for plan in enriched.get('RefreshPlansList', []) or []:
+            if not isinstance(plan, dict):
+                continue
+            hist = plan.get('History') or []
+            if not isinstance(hist, list):
+                continue
+            st = calc_today_stats(hist)
+            runs_ok += st.get('ok_today', 0)
+            runs_failed += st.get('failed_today', 0)
+            for row in st.get('history_rows', []):
+                if row.get('duration') is not None:
+                    durations.append(row['duration'])
+        enriched['RunsTodayOk'] = runs_ok
+        enriched['RunsTodayFailed'] = runs_failed
+        enriched['AvgDurationSec'] = (sum(durations) / len(durations)) if durations else None
+        enriched['LastDurationSec'] = durations[0] if durations else None
+    except Exception:
+        enriched['RunsTodayOk'] = 0
+        enriched['RunsTodayFailed'] = 0
+        enriched['AvgDurationSec'] = None
+        enriched['LastDurationSec'] = None
+
     enriched['LastStatus'] = last_status or "Не запускался"
     # Краткое отображение статуса (обрезанный до ~50 символов) — по аналогии с DataSourcesBrief
     last_status_full = enriched['LastStatus']

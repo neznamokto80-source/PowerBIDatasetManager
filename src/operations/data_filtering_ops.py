@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QTreeWidgetItem
 from PyQt5.QtGui import QBrush
 
@@ -32,6 +33,13 @@ class DataFilteringOperations(BaseOperations):
         """
         super().__init__(main_window)
     
+    def _shared_report_name_filter(self):
+        """Общий фильтр по названию отчёта для всех вкладок PBIRS."""
+        if hasattr(self.main_window, 'get_shared_report_name_filter'):
+            return self.main_window.get_shared_report_name_filter()
+        field = getattr(self.main_window, 'pbirs_report_name_filter', None)
+        return field.text().strip() if field is not None else ''
+
     # ========== Методы фильтрации ==========
     
     def apply_filters(self):
@@ -66,6 +74,10 @@ class DataFilteringOperations(BaseOperations):
             checkbox_filters.append('except_not_use')
         if self.main_window.filter_in_progress.isChecked():
             checkbox_filters.append('in_progress')
+        if hasattr(self.main_window, 'filter_no_schedule') and self.main_window.filter_no_schedule.isChecked():
+            checkbox_filters.append('no_schedule')
+        if hasattr(self.main_window, 'filter_refreshed_today') and self.main_window.filter_refreshed_today.isChecked():
+            checkbox_filters.append('refreshed_today')
         
         # Получаем текстовый фильтр по названию (AND)
         name_filter_text = None
@@ -74,11 +86,20 @@ class DataFilteringOperations(BaseOperations):
         
         filtered_datasets = []
         
+        only_marked = (hasattr(self.main_window, 'filter_only_marked')
+                       and self.main_window.filter_only_marked.isChecked())
+
         for ds in self.main_window.datasets:
             # Текстовый фильтр по названию (AND — применяется всегда)
             if name_filter_text:
                 dataset_name = ds.get('name', '').lower()
                 if name_filter_text not in dataset_name:
+                    continue
+
+            # Фильтр «Только отмеченные»
+            if only_marked:
+                ds_id = ds.get('id') or ds.get('datasetId') or ''
+                if ds_id not in getattr(self.main_window, 'marked_ids', set()):
                     continue
             
             # Если ни один чекбокс не выбран — показываем все датасеты
@@ -119,6 +140,18 @@ class DataFilteringOperations(BaseOperations):
                 elif filter_name == 'in_progress':
                     status = ds.get('status', '').lower()
                     if 'in progress' in status or 'refreshing' in status or 'unknown' in status:
+                        match = True
+                        break
+
+                elif filter_name == 'no_schedule':
+                    if ThemeColors.dataset_row_kind(ds) == 'no_schedule':
+                        match = True
+                        break
+
+                elif filter_name == 'refreshed_today':
+                    last_refresh = str(ds.get('lastRefreshTime', '') or '')
+                    today_str = datetime.now().strftime('%d.%m.%Y')
+                    if today_str in last_refresh or last_refresh.startswith(datetime.now().strftime('%Y-%m-%d')):
                         match = True
                         break
             
@@ -172,9 +205,15 @@ class DataFilteringOperations(BaseOperations):
             if index >= 0:
                 selected_folder = self.main_window.workspace_combo.itemText(index)
         
+        only_marked = (hasattr(self.main_window, 'filter_only_marked')
+                       and self.main_window.filter_only_marked.isChecked())
+        marked_pbirs = getattr(self.main_window, 'marked_pbirs_ids', set())
+
         # Сначала фильтруем по папке (AND — обязательный фильтр)
         folder_filtered = []
         for report in reports:
+            if only_marked and report.get('Id', '') not in marked_pbirs:
+                continue
             if selected_folder and selected_folder != "Все папки" and selected_folder != '/':
                 report_folder = report.get('FolderDisplay', '/')
                 # Нормализуем: добавляем ведущий слеш если отсутствует
@@ -288,13 +327,8 @@ class DataFilteringOperations(BaseOperations):
         
         # ===== 1. Обновляем таблицу отчётов PBIRS =====
         if hasattr(self.main_window, 'update_pbirs_reports_table'):
-            # Получаем фильтр по названию
-            name_filter = None
-            if hasattr(self.main_window, 'pbirs_report_name_filter'):
-                name_filter = self.main_window.pbirs_report_name_filter.text().strip()
-                if not name_filter:
-                    name_filter = None
-            
+            # Общий фильтр по названию для всех вкладок
+            name_filter = self._shared_report_name_filter() or None
             self.main_window.update_pbirs_reports_table(filtered_reports, selected_folder, name_filter)
         
         # ===== 2. Обновляем таблицу источников PBIRS =====
@@ -307,17 +341,20 @@ class DataFilteringOperations(BaseOperations):
             ]
             
             # Определяем текущие фильтры источников (из UI)
-            report_filter = None
+            report_filter = self._shared_report_name_filter() or None
             source_filter = None
             kind_filter = None
             user_filter = None
-            if hasattr(self.main_window, 'pbirs_sources_report_filter'):
-                report_filter = self.main_window.pbirs_sources_report_filter.text()
             if hasattr(self.main_window, 'pbirs_sources_source_filter'):
-                index = self.main_window.pbirs_sources_source_filter.currentIndex()
+                combo = self.main_window.pbirs_sources_source_filter
+                index = combo.currentIndex()
                 if index >= 0:
-                    source_filter = self.main_window.pbirs_sources_source_filter.currentText()
-                    if source_filter == "Все источники":
+                    full_connection = combo.itemData(index, Qt.UserRole)
+                    if full_connection and isinstance(full_connection, str) and full_connection.strip():
+                        source_filter = full_connection.strip()
+                    else:
+                        source_filter = combo.currentText().strip()
+                    if source_filter == "Все источники" or not source_filter:
                         source_filter = None
             if hasattr(self.main_window, 'pbirs_sources_kind_filter'):
                 combo = self.main_window.pbirs_sources_kind_filter
@@ -336,9 +373,7 @@ class DataFilteringOperations(BaseOperations):
         
         # ===== 3. Обновляем таблицу деталей PBIRS =====
         if hasattr(self.main_window, 'update_pbirs_details_table'):
-            name_filter = None
-            if hasattr(self.main_window, 'pbirs_details_name_filter'):
-                name_filter = self.main_window.pbirs_details_name_filter.text()
+            name_filter = self._shared_report_name_filter() or None
             self.main_window.update_pbirs_details_table(filtered_reports, name_filter)
         
         # ===== 4. Обновляем комбобокс выбора отчёта на вкладке "Детали PBIRS" =====
@@ -399,6 +434,13 @@ class DataFilteringOperations(BaseOperations):
 
             # Обновляем статус в заголовке группы
             self.main_window._update_monitor_group_title()
+
+            # Уведомление при остановке мониторинга (если включено в настройках)
+            if hasattr(self.main_window, 'notify_operations'):
+                try:
+                    self.main_window.notify_operations.on_monitoring_stopped()
+                except Exception:
+                    pass
 
         except Exception as e:
             self.main_window.log_message(f"✗ Ошибка остановки мониторинга: {e}")

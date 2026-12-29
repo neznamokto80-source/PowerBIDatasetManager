@@ -55,12 +55,29 @@ class UIOperations:
         
         # Очищаем таблицу
         self.main_window.dataset_table.setRowCount(0)
+        self.main_window._connected = False
+        if hasattr(self.main_window, 'dataset_count_label'):
+            self.main_window.dataset_count_label.setText("Показано 0 из 0")
+        if hasattr(self.main_window, 'dataset_stack'):
+            self.main_window.dataset_empty.set_state('disconnected')
+            self.main_window.dataset_stack.setCurrentIndex(0)
+        if hasattr(self.main_window, 'pbirs_reports_stack'):
+            self.main_window.pbirs_reports_empty.set_state('disconnected')
+            self.main_window.pbirs_reports_stack.setCurrentIndex(0)
+        if hasattr(self.main_window, 'pbirs_count_label'):
+            self.main_window.pbirs_count_label.setText("Показано 0 из 0")
         
-        # Обновляем статистику
-        self.main_window.total_datasets_label.setText("Всего датасетов: --")
-        self.main_window.enabled_refresh_label.setText("С обновлением: --")
-        self.main_window.failed_refresh_label.setText("С ошибками: --")
-        self.main_window.last_update_label.setText("Последнее обновление: --")
+        # Обновляем KPI-карточки
+        cards = getattr(self.main_window, 'kpi_cards', {})
+        for key in ('total', 'refreshed', 'errors', 'no_schedule', 'today', 'duration'):
+            if key in cards:
+                cards[key].set_value("—")
+        pbirs_cards = getattr(self.main_window, 'pbirs_kpi_cards', {})
+        for key in ('total', 'refreshed', 'errors', 'no_schedule', 'today'):
+            if key in pbirs_cards:
+                pbirs_cards[key].set_value("—")
+        if hasattr(self.main_window, 'update_mode_badge'):
+            self.main_window.update_mode_badge()
         
         # Обновляем детали
         self.main_window.detail_name.setText("-")
@@ -84,6 +101,10 @@ class UIOperations:
         self.main_window.filter_errors.setEnabled(False)
         self.main_window.filter_except_not_use.setEnabled(False)
         self.main_window.filter_in_progress.setEnabled(False)
+        if hasattr(self.main_window, 'filter_no_schedule'):
+            self.main_window.filter_no_schedule.setEnabled(False)
+        if hasattr(self.main_window, 'filter_refreshed_today'):
+            self.main_window.filter_refreshed_today.setEnabled(False)
         if hasattr(self.main_window, 'filter_pbirs_no_schedule'):
             self.main_window.filter_pbirs_no_schedule.setEnabled(False)
         if hasattr(self.main_window, 'filter_pbirs_no_auth'):
@@ -152,6 +173,10 @@ class UIOperations:
             self.main_window.filter_errors.setEnabled(True)
             self.main_window.filter_except_not_use.setEnabled(True)
             self.main_window.filter_in_progress.setEnabled(True)
+            if hasattr(self.main_window, 'filter_no_schedule'):
+                self.main_window.filter_no_schedule.setEnabled(True)
+            if hasattr(self.main_window, 'filter_refreshed_today'):
+                self.main_window.filter_refreshed_today.setEnabled(True)
         
         # Включаем кнопки управления (позже, когда выбран датасет)
         self.main_window.enable_btn.setEnabled(False)
@@ -161,6 +186,11 @@ class UIOperations:
             self.main_window.edit_schedule_btn.setEnabled(False)
         self.main_window.start_monitor_btn.setEnabled(True)
         self.main_window.stop_monitor_btn.setEnabled(False)
+        
+        # Отмечаем подключённое состояние и обновляем бейдж режима
+        self.main_window._connected = True
+        if hasattr(self.main_window, 'update_mode_badge'):
+            self.main_window.update_mode_badge()
         
         # Обновляем статус
         self.main_window.status_bar.showMessage("Подключено", 3000)
@@ -202,63 +232,42 @@ class UIOperations:
                 self.main_window.load_datasets()
     
     def on_pbirs_name_filter_changed(self):
-        """Обработчик изменения текста в поле фильтра по названию отчета PBIRS."""
+        """Обработчик изменения общего фильтра по названию отчёта PBIRS."""
         if self.main_window.current_mode != 'server':
             return
-        
-        # Получаем текущий фильтр
-        name_filter = None
-        if hasattr(self.main_window, 'pbirs_report_name_filter'):
-            name_filter = self.main_window.pbirs_report_name_filter.text().strip()
-            if not name_filter:
-                name_filter = None
-        
-        # Получаем выбранную папку
-        selected_folder = None
-        if hasattr(self.main_window, 'workspace_combo'):
-            index = self.main_window.workspace_combo.currentIndex()
-            if index >= 0:
-                selected_folder = self.main_window.workspace_combo.itemText(index)
-        
-        # Применяем фильтрацию
-        if hasattr(self.main_window, 'pbirs_reports'):
-            reports = self.main_window.pbirs_reports
-            if hasattr(self.main_window, 'update_pbirs_reports_table'):
-                self.main_window.update_pbirs_reports_table(reports, selected_folder, name_filter)
-                self.main_window.log_message(f"Фильтр по названию обновлен: '{name_filter or 'нет'}'")
-            else:
-                # Резервная логика фильтрации
-                filtered = []
-                for report in reports:
-                    path = report.get('Path', '')
-                    name = report.get('Name', '')
-                    
-                    # Проверяем фильтр по папке
-                    folder_match = True
-                    if selected_folder and selected_folder != "Все папки" and selected_folder != '/':
-                        folder_match = path.startswith(selected_folder + '/') or path == selected_folder
-                    
-                    # Проверяем фильтр по названию
-                    name_match = True
-                    if name_filter:
-                        name_match = name_filter.lower() in name.lower()
-                    
-                    if folder_match and name_match:
-                        filtered.append(report)
-                
-                self.main_window.log_message(f"Отфильтровано отчетов: {len(filtered)} (фильтр: '{name_filter or 'нет'}')")
+        field = getattr(self.main_window, 'pbirs_report_name_filter', None)
+        text = field.text().strip() if field is not None else ''
+        # Синхронизируем поле на всех вкладках (Отчёты, Источники, Детали)
+        self.main_window.sync_report_name_filter(text, source=field)
+        if hasattr(self.main_window, 'apply_filters'):
+            self.main_window.apply_filters()
+        else:
+            selected_folder = None
+            if hasattr(self.main_window, 'workspace_combo'):
+                index = self.main_window.workspace_combo.currentIndex()
+                if index >= 0:
+                    selected_folder = self.main_window.workspace_combo.itemText(index)
+            if hasattr(self.main_window, 'pbirs_reports') and hasattr(self.main_window, 'update_pbirs_reports_table'):
+                self.main_window.update_pbirs_reports_table(
+                    self.main_window.pbirs_reports, selected_folder, text or None
+                )
 
     def on_pbirs_sources_filter_changed(self):
         """Обработчик изменения фильтров на вкладке источников данных PBIRS."""
         if self.main_window.current_mode != 'server':
             return
         
-        # Получаем фильтр по названию отчета
+        # Общий фильтр по названию отчёта синхронизируем со всеми вкладками
+        field = getattr(self.main_window, 'pbirs_sources_report_filter', None)
+        if field is not None:
+            shared_text = field.text().strip()
+            self.main_window.sync_report_name_filter(shared_text, source=field)
+            if hasattr(self.main_window, 'apply_filters'):
+                self.main_window.apply_filters()
+                return
         report_filter = None
-        if hasattr(self.main_window, 'pbirs_sources_report_filter'):
-            text = self.main_window.pbirs_sources_report_filter.text().strip()
-            if text:
-                report_filter = text
+        if hasattr(self.main_window, 'get_shared_report_name_filter'):
+            report_filter = self.main_window.get_shared_report_name_filter() or None
         
         # Получаем фильтр по ConnectionString
         source_filter = None
@@ -351,12 +360,15 @@ class UIOperations:
         if self.main_window.current_mode != 'server':
             return
         
-        # Получаем фильтр по названию отчета
-        name_filter = None
-        if hasattr(self.main_window, 'pbirs_details_name_filter'):
-            text = self.main_window.pbirs_details_name_filter.text().strip()
-            if text:
-                name_filter = text
+        # Общий фильтр по названию отчёта синхронизируем со всеми вкладками
+        field = getattr(self.main_window, 'pbirs_details_name_filter', None)
+        if field is not None:
+            shared_text = field.text().strip()
+            self.main_window.sync_report_name_filter(shared_text, source=field)
+            if hasattr(self.main_window, 'apply_filters'):
+                self.main_window.apply_filters()
+                return
+        name_filter = self.main_window.get_shared_report_name_filter() or None
         
         # Применяем фильтрацию к таблице деталей
         if hasattr(self.main_window, 'pbirs_details_data'):
@@ -432,8 +444,8 @@ class UIOperations:
             # Ячейка таблицы QTableWidgetItem
             table = item.tableWidget()
             row = item.row()
-            # Получаем ID датасета из колонки 2
-            id_item = table.item(row, 2)
+            # Получаем ID датасета из колонки 3
+            id_item = table.item(row, 3)
             if id_item:
                 dataset_id = id_item.text()
                 for ds in self.main_window.datasets:
@@ -494,8 +506,8 @@ class UIOperations:
         for row in selected_rows:
             if row < 0 or row >= table.rowCount():
                 continue
-            # Получаем ID датасета из колонки 2 (ID датасета)
-            id_item = table.item(row, 2)
+            # Получаем ID датасета из колонки 3 (ID датасета)
+            id_item = table.item(row, 3)
             if id_item:
                 dataset_id = id_item.text()
                 # Ищем датасет в общем списке
@@ -522,10 +534,10 @@ class UIOperations:
             sender.currentItem() if hasattr(sender, 'currentItem') else None
         ))
         
-        # Определяем выбранные датасеты (для таблицы)
+        # Определяем выбранные датасеты (для таблицы): отмеченные или выделенные
         selected_datasets = []
         if sender == self.main_window.dataset_table:
-            selected_datasets = self.get_selected_datasets(sender)
+            selected_datasets = self.get_marked_or_selected_datasets(sender)
         
         # Если выбрано несколько датасетов
         if len(selected_datasets) > 1:
@@ -613,6 +625,31 @@ class UIOperations:
                 menu.addAction(refresh_action)
                 menu.addAction(details_action)
         
+        # Прямая ссылка на датасет в Power BI
+        if sender == self.main_window.dataset_table:
+            link_ds = selected_datasets[0] if selected_datasets else None
+            if link_ds is not None and self.main_window.get_dataset_url(link_ds):
+                open_action = QAction("Открыть в Power BI", self.main_window)
+                open_action.triggered.connect(
+                    lambda checked=False, ds=link_ds: self.main_window.open_selected_dataset_link(ds)
+                )
+                menu.addSeparator()
+                menu.addAction(open_action)
+
+        # Скачивание .pbix из облака (только для облачного режима)
+        if (sender == self.main_window.dataset_table
+                and self.main_window.current_mode != 'server'
+                and selected_datasets):
+            label = "Скачать .pbix из облака"
+            if len(selected_datasets) > 1:
+                label += f" ({len(selected_datasets)})"
+            cloud_download_action = QAction(label, self.main_window)
+            cloud_download_action.triggered.connect(
+                lambda checked=False, dss=selected_datasets:
+                    self.main_window.download_cloud_reports_batch(dss)
+            )
+            menu.addAction(cloud_download_action)
+
         # Пункты экспорта в Excel (только для таблицы датасетов, не для дерева)
         if sender == self.main_window.dataset_table:
             add_export_menu_items(menu, self.main_window.dataset_table)
@@ -766,6 +803,8 @@ class UIOperations:
             self.main_window.pbirs_detail_last_refresh.setText("-")
         if hasattr(self.main_window, 'pbirs_detail_next_refresh'):
             self.main_window.pbirs_detail_next_refresh.setText("-")
+        if hasattr(self.main_window, 'pbirs_detail_link'):
+            self.main_window.pbirs_detail_link.setText("-")
     
     def _update_pbirs_details_fields(self, report_data):
         """Обновляет поля информации об отчете на вкладке Детали PBIRS."""
@@ -820,6 +859,14 @@ class UIOperations:
             next_run = report_data.get('NextRunDisplayDetailed', report_data.get('NextRunDisplay', 'Не запланировано'))
             self.main_window.pbirs_detail_next_refresh.setText(next_run)
 
+        # Прямая ссылка на отчёт
+        if hasattr(self.main_window, 'pbirs_detail_link'):
+            url = self.main_window.get_report_url(report_data)
+            if url:
+                self.main_window.pbirs_detail_link.setText(f'<a href="{url}">Открыть отчёт</a>')
+            else:
+                self.main_window.pbirs_detail_link.setText("—")
+
         # Дата создания
         if hasattr(self.main_window, 'pbirs_detail_created_date'):
             created_date = report_data.get('CreatedDate', '')
@@ -860,17 +907,82 @@ class UIOperations:
         if hasattr(self.main_window, 'pbirs_manual_refresh_btn'):
             self.main_window.pbirs_manual_refresh_btn.setEnabled(enabled)
     
+    def _get_details_selected_report(self):
+        """Возвращает отчёт, выбранный на вкладке «Детали PBIRS»."""
+        combo = getattr(self.main_window, 'pbirs_details_report_combo', None)
+        if combo is None:
+            return None
+        idx = combo.currentIndex()
+        if idx <= 0:
+            return None
+        return combo.itemData(idx)
+
     def enable_pbirs_refresh(self):
-        """Включение автоматического обновления для выбранного отчета PBIRS."""
-        self.main_window.log_message("Включение обновления PBIRS (заглушка)")
-    
+        """Включение расписаний для выбранного на вкладке «Детали PBIRS» отчёта."""
+        report = self._get_details_selected_report()
+        if not report:
+            self.main_window.log_message("Не выбран отчёт PBIRS")
+            return
+        self.main_window.set_pbirs_reports_enabled_batch([report], True)
+
     def disable_pbirs_refresh(self):
-        """Отключение автоматического обновления для выбранного отчета PBIRS."""
-        self.main_window.log_message("Отключение обновления PBIRS (заглушка)")
-    
+        """Отключение расписаний для выбранного на вкладке «Детали PBIRS» отчёта."""
+        report = self._get_details_selected_report()
+        if not report:
+            self.main_window.log_message("Не выбран отчёт PBIRS")
+            return
+        self.main_window.set_pbirs_reports_enabled_batch([report], False)
+
     def trigger_pbirs_manual_refresh(self):
-        """Ручной запуск обновления для выбранного отчета PBIRS."""
-        self.main_window.log_message("Ручной запуск обновления PBIRS (заглушка)")
+        """Ручной запуск обновления для выбранного на вкладке «Детали PBIRS» отчёта."""
+        report = self._get_details_selected_report()
+        if not report:
+            self.main_window.log_message("Не выбран отчёт PBIRS")
+            return
+        self.main_window.refresh_pbirs_reports_batch([report])
+
+    # ========== Выбор отчётов PBIRS (отмеченные / выделенные) ==========
+
+    def get_selected_pbirs_reports(self, table=None):
+        """Возвращает выделенные строки таблицы отчётов PBIRS."""
+        table = table or getattr(self.main_window, 'pbirs_reports_table', None)
+        result = []
+        if table is None:
+            return result
+        rows = set()
+        for item in table.selectedItems():
+            rows.add(item.row())
+        for row in sorted(rows):
+            first = table.item(row, 2)
+            report = first.data(Qt.UserRole) if first else None
+            if report:
+                result.append(report)
+        return result
+
+    def get_marked_pbirs_reports(self):
+        """Возвращает отмеченные отчёты PBIRS."""
+        ids = getattr(self.main_window, 'marked_pbirs_ids', set())
+        if not ids:
+            return []
+        return [r for r in getattr(self.main_window, 'pbirs_reports', []) if r.get('Id') in ids]
+
+    def get_target_pbirs_reports(self):
+        """Цель действий: отмеченные отчёты, если есть, иначе выделенные строки."""
+        marked = self.get_marked_pbirs_reports()
+        if marked:
+            return marked
+        return self.get_selected_pbirs_reports()
+
+    def get_marked_or_selected_datasets(self, table=None):
+        """Цель действий для облака: отмеченные датасеты, иначе выделенные строки."""
+        marked_ids = getattr(self.main_window, 'marked_ids', set())
+        if marked_ids:
+            marked = [ds for ds in getattr(self.main_window, 'datasets', [])
+                      if (ds.get('id') or ds.get('datasetId')) in marked_ids]
+            if marked:
+                return marked
+        table = table or getattr(self.main_window, 'dataset_table', None)
+        return self.get_selected_datasets(table)
     
     def add_pbirs_schedule_time(self):
         """Добавление нового времени в расписание PBIRS."""
@@ -1072,6 +1184,149 @@ class UIOperations:
         except Exception as e:
             self.main_window.log_message(f"✗ Ошибка при создании расписания: {e}")
 
+    def _set_selected_plan_enabled(self, enabled):
+        """Включает или отключает выбранный план обновления кэша PBIRS."""
+        table = self.main_window.pbirs_refresh_plans_table
+        row = table.currentRow()
+        if row < 0:
+            self.main_window.log_message("Не выбрано расписание")
+            return
+        item = table.item(row, 0)
+        plan = item.data(Qt.UserRole) if item else None
+        if not plan:
+            return
+        plan_id = plan.get('Id') or plan.get('PlanId')
+        if not plan_id:
+            self.main_window.log_message("Не найден ID расписания")
+            return
+        client = self.main_window.client
+        if not client or not hasattr(client, 'update_cache_refresh_plan'):
+            self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
+            return
+        try:
+            client.update_cache_refresh_plan(plan_id, {"Enabled": bool(enabled)})
+            self.main_window.log_message(
+                f"✓ Расписание {'включено' if enabled else 'отключено'}"
+            )
+            QTimer.singleShot(1000, self.main_window.load_pbirs_reports)
+        except Exception as e:
+            self.main_window.log_message(f"✗ Ошибка изменения состояния расписания: {e}")
+
+    def edit_pbirs_schedule(self):
+        """Редактирование выбранного расписания PBIRS (название, дни, время)."""
+        table = self.main_window.pbirs_refresh_plans_table
+        row = table.currentRow()
+        if row < 0:
+            self.main_window.log_message("Не выбрано расписание для изменения")
+            return
+        item = table.item(row, 0)
+        plan = item.data(Qt.UserRole) if item else None
+        if not plan:
+            self.main_window.log_message("Не удалось получить данные расписания")
+            return
+        plan_id = plan.get('Id') or plan.get('PlanId')
+        if not plan_id:
+            self.main_window.log_message("Не найден ID расписания")
+            return
+        report = self._get_details_selected_report()
+        report_path = report.get('Path', '') if report else plan.get('CatalogItemPath', '')
+        report_name = (report.get('Name') if report else None) or plan.get('Description') or plan.get('Name') or 'Отчёт'
+        if not report_path:
+            self.main_window.log_message("✗ Не найден путь к отчёту (Path)")
+            return
+
+        from src.ui.pbirs_schedule_dialog import PBIRSScheduleDialog
+        dialog = PBIRSScheduleDialog(self.main_window, report_name, initial_plan=plan)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self.main_window.log_message("Изменение расписания отменено")
+            return
+        result = dialog.get_result()
+        if not result:
+            return
+
+        schedule_name = result["name"]
+        period_type = result["period_type"]
+        selected_days = result["days"]
+        hour = result["hour"]
+        minute = result["minute"]
+
+        # Дата старта: сохраняем дату из исходного плана, если она есть
+        from datetime import datetime, timedelta, timezone
+        plan_start_date = None
+        try:
+            schedule_obj = plan.get('Schedule') or {}
+            if isinstance(schedule_obj, str):
+                import json
+                schedule_obj = json.loads(schedule_obj)
+            definition = (schedule_obj or {}).get('Definition') or {}
+            raw_start = definition.get('StartDateTime')
+            if raw_start:
+                import dateutil.parser
+                plan_start_date = dateutil.parser.parse(str(raw_start)).date()
+        except Exception:
+            plan_start_date = None
+
+        local_tz = timezone(timedelta(hours=5))
+        if plan_start_date:
+            start_dt = datetime(plan_start_date.year, plan_start_date.month, plan_start_date.day,
+                                hour, minute, 0, 0, tzinfo=local_tz)
+        else:
+            tomorrow = datetime.now(local_tz) + timedelta(days=1)
+            start_dt = tomorrow.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        start_datetime_str = start_dt.strftime("%Y-%m-%dT%H:%M:%S+05:00")
+
+        recurrence = {
+            "MinuteRecurrence": None,
+            "DailyRecurrence": None,
+            "WeeklyRecurrence": None,
+            "MonthlyRecurrence": None,
+            "MonthlyDOWRecurrence": None,
+        }
+        if period_type == "daily":
+            recurrence["DailyRecurrence"] = {"DaysInterval": 1}
+        elif period_type == "weekly":
+            recurrence["WeeklyRecurrence"] = {
+                "WeeksInterval": 1,
+                "WeeksIntervalSpecified": True,
+                "DaysOfWeek": {
+                    "Sunday": "Sunday" in selected_days,
+                    "Monday": "Monday" in selected_days,
+                    "Tuesday": "Tuesday" in selected_days,
+                    "Wednesday": "Wednesday" in selected_days,
+                    "Thursday": "Thursday" in selected_days,
+                    "Friday": "Friday" in selected_days,
+                    "Saturday": "Saturday" in selected_days,
+                }
+            }
+
+        plan_data = {
+            "CatalogItemPath": report_path,
+            "EventType": "DataModelRefresh",
+            "Description": schedule_name,
+            "Schedule": {
+                "Definition": {
+                    "StartDateTime": start_datetime_str,
+                    "EndDate": "0001-01-01T00:00:00Z",
+                    "EndDateSpecified": False,
+                    "Recurrence": recurrence,
+                }
+            },
+            "ParameterValues": []
+        }
+
+        try:
+            client = self.main_window.client
+            if not client or not hasattr(client, 'update_cache_refresh_plan'):
+                self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
+                return
+            client.update_cache_refresh_plan(plan_id, plan_data)
+            self.main_window.log_message(
+                f"✓ Расписание '{schedule_name}' изменено: {hour:02d}:{minute:02d}"
+            )
+            QTimer.singleShot(1000, self.main_window.load_pbirs_reports)
+        except Exception as e:
+            self.main_window.log_message(f"✗ Ошибка изменения расписания: {e}")
+
     def delete_pbirs_schedule(self):
         """Удаление выбранного расписания для отчета PBIRS через API."""
         table = self.main_window.pbirs_refresh_plans_table
@@ -1201,6 +1456,18 @@ class UIOperations:
             # Разделитель перед действиями над выбранным расписанием
             menu.addSeparator()
 
+            edit_action = QAction("Изменить расписание", self.main_window)
+            edit_action.triggered.connect(self.main_window.edit_pbirs_schedule)
+            menu.addAction(edit_action)
+
+            enable_action = QAction("Включить расписание", self.main_window)
+            enable_action.triggered.connect(lambda: self._set_selected_plan_enabled(True))
+            menu.addAction(enable_action)
+
+            disable_action = QAction("Отключить расписание", self.main_window)
+            disable_action.triggered.connect(lambda: self._set_selected_plan_enabled(False))
+            menu.addAction(disable_action)
+
             execute_action = QAction("Обновить сейчас", self.main_window)
             execute_action.triggered.connect(self.main_window.execute_pbirs_schedule)
             menu.addAction(execute_action)
@@ -1222,22 +1489,61 @@ class UIOperations:
         menu = QMenu(self.main_window)
         
         # Определяем, выбран ли отчёт
-        has_selected_report = current_row >= 0 and table.item(current_row, 0) is not None
-        
+        has_selected_report = current_row >= 0 and table.item(current_row, 2) is not None
+        target_reports = self.get_target_pbirs_reports()
+        marked_reports = self.get_marked_pbirs_reports()
+
+        # Прямая ссылка на выбранный отчёт
+        selected_report = self.main_window._get_current_pbirs_report()
+        if selected_report is not None and self.main_window.get_report_url(selected_report):
+            open_link_action = QAction("Открыть отчёт в браузере", self.main_window)
+            open_link_action.triggered.connect(self.main_window.open_selected_pbirs_report_link)
+            menu.addAction(open_link_action)
+            menu.addSeparator()
+
         # Пункт "Скачать отчет"
         download_action = QAction("Скачать отчет", self.main_window)
         download_action.triggered.connect(self.main_window.download_pbirs_report)
         download_action.setEnabled(has_selected_report)
         menu.addAction(download_action)
+
+        # Пакетное скачивание отмеченных (или выделенных)
+        if target_reports:
+            download_marked_action = QAction(
+                f"Скачать отмеченные ({len(target_reports)})", self.main_window
+            )
+            download_marked_action.triggered.connect(
+                lambda: self.main_window.download_pbirs_reports_batch(target_reports)
+            )
+            menu.addAction(download_marked_action)
         
         # Пункт "Удалить отчет"
         delete_action = QAction("Удалить отчет", self.main_window)
         delete_action.triggered.connect(self.main_window.delete_pbirs_report)
         delete_action.setEnabled(has_selected_report)
         menu.addAction(delete_action)
-        
-        # Разделитель
+
         menu.addSeparator()
+
+        # Пакетные действия по отмеченным (или выделенным) отчётам
+        if target_reports:
+            count = len(target_reports)
+            refresh_action = QAction(f"Обновить отмеченные ({count})", self.main_window)
+            refresh_action.triggered.connect(
+                lambda: self.main_window.refresh_pbirs_reports_batch(target_reports)
+            )
+            enable_action = QAction(f"Включить расписания ({count})", self.main_window)
+            enable_action.triggered.connect(
+                lambda: self.main_window.set_pbirs_reports_enabled_batch(target_reports, True)
+            )
+            disable_action = QAction(f"Отключить расписания ({count})", self.main_window)
+            disable_action.triggered.connect(
+                lambda: self.main_window.set_pbirs_reports_enabled_batch(target_reports, False)
+            )
+            menu.addAction(refresh_action)
+            menu.addAction(enable_action)
+            menu.addAction(disable_action)
+            menu.addSeparator()
         
         # Пункт "Загрузить отчет на сервер" — доступен всегда (не требует выбранного отчёта)
         upload_action = QAction("Загрузить отчет на сервер", self.main_window)

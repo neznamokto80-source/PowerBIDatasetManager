@@ -13,6 +13,7 @@ from PyQt5.QtGui import QBrush
 from src.operations.refresh_operations import ProgressManager
 from src.operations.base_operations import BaseOperations
 from src.ui.theme_colors import ThemeColors
+from src.ui.widgets.components import make_strip_icon, PILL_ROLE
 from src.core.data_provider import get_data_provider
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,7 @@ class DataLoadingMethods(BaseOperations):
     
     def refresh_data(self):
         """Обновление данных для текущего режима (service или server)."""
+        self.main_window.set_busy(True)
         # Используем контекстный менеджер для автоматического управления прогресс-баром
         with self.progress.with_progress("Загрузка данных...", indeterminate=True):
             try:
@@ -87,6 +89,7 @@ class DataLoadingMethods(BaseOperations):
                     if not self.main_window.client:
                         self.main_window.log_message("Не подключено к Power BI Report Server")
                         self.main_window.status_bar.showMessage("Не подключено к PBIRS", 3000)
+                        self.main_window.show_toast("Нет подключения к PBIRS", "info")
                         return
                     
                     # Загружаем отчеты PBIRS (внутри load_pbirs_reports уже применяются фильтры)
@@ -98,12 +101,15 @@ class DataLoadingMethods(BaseOperations):
                     
                     self.main_window.status_bar.showMessage("Данные PBIRS обновлены", 3000)
                     self.main_window.log_message("✓ Данные PBIRS обновлены")
+                    count = len(getattr(self.main_window, 'pbirs_reports', []) or [])
+                    self.main_window.show_toast(f"Обновлено отчётов: {count}", "success")
                     
                 else:
                     # Режим Power BI Service (service)
                     if not self.main_window.client or not self.main_window.current_workspace:
                         self.main_window.log_message("Не подключено к Power BI или не выбрана рабочая область")
                         self.main_window.status_bar.showMessage("Не подключено к Power BI", 3000)
+                        self.main_window.show_toast("Нет подключения к Power BI", "info")
                         return
                     
                     # Обновляем список датасетов
@@ -115,10 +121,14 @@ class DataLoadingMethods(BaseOperations):
                     
                     self.main_window.status_bar.showMessage("Данные обновлены", 3000)
                     self.main_window.log_message("✓ Данные обновлены")
+                    self.main_window.show_toast(f"Обновлено датасетов: {len(self.main_window.datasets)}", "success")
                 
             except Exception as e:
                 self.main_window.log_message(f"✗ Ошибка при обновлении данных: {e}")
                 self.main_window.status_bar.showMessage("Ошибка обновления", 5000)
+                self.main_window.show_toast("Ошибка обновления", "error")
+            finally:
+                self.main_window.set_busy(False)
     
     def load_workspaces(self):
         """Загружает список рабочих областей (для service) или папок отчетов (для server)."""
@@ -283,7 +293,15 @@ class DataLoadingMethods(BaseOperations):
     
     def update_dataset_table(self, datasets):
         """Обновляет таблицу датасетов."""
-        self.main_window.dataset_table.setRowCount(len(datasets))
+        table = self.main_window.dataset_table
+        self.main_window._updating_tables = True
+        try:
+            self._fill_dataset_table(table, datasets)
+        finally:
+            self.main_window._updating_tables = False
+
+    def _fill_dataset_table(self, table, datasets):
+        table.setRowCount(len(datasets))
         for row, ds in enumerate(datasets):
             name = ds.get('name', 'Без имени')
             # Получаем ID рабочей области из разных возможных ключей
@@ -311,29 +329,80 @@ class DataLoadingMethods(BaseOperations):
                 elif 'days' in refresh_schedule or 'times' in refresh_schedule:
                     auto_refresh_status = "Настроено"
             
-            self.main_window.dataset_table.setItem(row, 0, QTableWidgetItem(name))
-            self.main_window.dataset_table.setItem(row, 1, QTableWidgetItem(workspace))
-            self.main_window.dataset_table.setItem(row, 2, QTableWidgetItem(dataset_id))
-            self.main_window.dataset_table.setItem(row, 3, QTableWidgetItem(status))
-            self.main_window.dataset_table.setItem(row, 4, QTableWidgetItem(last_refresh))
-            self.main_window.dataset_table.setItem(row, 5, QTableWidgetItem(next_refresh))
-            self.main_window.dataset_table.setItem(row, 6, QTableWidgetItem(auto_refresh_status))
-            
-            # Цветовое выделение строк - используем общую логику определения цвета
-            background_color = ThemeColors.get_dataset_background_color(ds, self.main_window.current_theme)
-            
-            if background_color:
-                brush = QBrush(background_color)
-                for col in range(self.main_window.dataset_table.columnCount()):
-                    item = self.main_window.dataset_table.item(row, col)
-                    if item:
-                        item.setBackground(brush)
+            # Колонка 0: отметка строки (галочка)
+            from PyQt5.QtCore import Qt as _Qt
+            mark_item = QTableWidgetItem("")
+            mark_item.setFlags(_Qt.ItemIsUserCheckable | _Qt.ItemIsEnabled | _Qt.ItemIsSelectable)
+            mark_item.setCheckState(
+                _Qt.Checked if dataset_id in self.main_window.marked_ids else _Qt.Unchecked
+            )
+            table.setItem(row, 0, mark_item)
+
+            table.setItem(row, 1, QTableWidgetItem(name))
+            table.setItem(row, 2, QTableWidgetItem(workspace))
+            table.setItem(row, 3, QTableWidgetItem(dataset_id))
+            table.setItem(row, 4, QTableWidgetItem(status))
+            table.setItem(row, 5, QTableWidgetItem(last_refresh))
+            table.setItem(row, 6, QTableWidgetItem(next_refresh))
+            table.setItem(row, 7, QTableWidgetItem(auto_refresh_status))
+
+            # Колонка 8: прямая ссылка на датасет в Power BI
+            try:
+                url = self.main_window.get_dataset_url(ds) or ''
+            except Exception:
+                url = ''
+            url_item = QTableWidgetItem(url)
+            if url:
+                url_item.setToolTip(url)
+                url_item.setForeground(QBrush(ThemeColors.get_link_color(self.main_window.current_theme)))
+                font = url_item.font()
+                font.setUnderline(True)
+                url_item.setFont(font)
+            table.setItem(row, 8, url_item)
+
+            # Числа и даты — по правому краю, название — по левому
+            for _col in (5, 6):
+                date_item = table.item(row, _col)
+                if date_item:
+                    date_item.setTextAlignment(_Qt.AlignRight | _Qt.AlignVCenter)
+
+            # Статус — «пилюля» (бейдж с закруглением)
+            status_item = table.item(row, 4)
+            if status_item:
+                status_item.setData(PILL_ROLE, ThemeColors.dataset_status_kind(ds))
+
+            # Спокойный статус: без сплошной заливки, цветная полоса 4 px слева
+            kind = ThemeColors.dataset_row_kind(ds)
+            if kind in ('error', 'disabled', 'no_schedule'):
+                name_item = table.item(row, 1)
+                if name_item:
+                    name_item.setIcon(make_strip_icon(
+                        ThemeColors.get_status_color(kind, self.main_window.current_theme)
+                    ))
+        
+        # Счётчик «Показано N из M» и пустое состояние
+        total = len(getattr(self.main_window, 'datasets', []) or [])
+        count_label = getattr(self.main_window, 'dataset_count_label', None)
+        if count_label is not None:
+            count_label.setText(f"Показано {len(datasets)} из {total}")
+        stack = getattr(self.main_window, 'dataset_stack', None)
+        if stack is not None:
+            if datasets:
+                stack.setCurrentIndex(1)
+            else:
+                empty = self.main_window.dataset_empty
+                if getattr(self.main_window, '_connected', False) or total > 0:
+                    empty.set_state('not_found' if total > 0 else 'no_data')
+                else:
+                    empty.set_state('disconnected')
+                stack.setCurrentIndex(0)
         
         # Обновляем комбобокс выбора датасета на вкладке детали
         self.main_window.update_details_dataset_combo(datasets)
     
     def update_stats(self, datasets):
         """Обновляет статистику."""
+        from src.utils.stats_calculator import calc_refresh_state, format_duration
         total = len(datasets)
         # Считаем датасеты с включенным автообновлением (refresh_schedule.enabled == True)
         enabled = 0
@@ -346,10 +415,68 @@ class DataLoadingMethods(BaseOperations):
         # Время получения данных (текущее время)
         last_update = self._format_datetime_for_display(datetime.now())
         
-        self.main_window.total_datasets_label.setText(f"Всего датасетов: {total}")
-        self.main_window.enabled_refresh_label.setText(f"С обновлением: {enabled}")
-        self.main_window.failed_refresh_label.setText(f"С ошибками: {failed}")
-        self.main_window.last_update_label.setText(f"Последнее обновление: {last_update}")
+        # Статистика за текущие сутки и состояние расписаний
+        stats = calc_refresh_state(datasets, 'service')
+        cards = getattr(self.main_window, 'kpi_cards', {})
+        if cards:
+            if 'total' in cards:
+                cards['total'].set_value(str(total))
+                cards['total'].set_tooltip(
+                    f"Все датасеты. С обновлением: {enabled}. Обновлено: {last_update}"
+                )
+            if 'refreshed' in cards:
+                cards['refreshed'].set_value(str(stats['refreshed']))
+            if 'errors' in cards:
+                cards['errors'].set_value(str(failed))
+            if 'no_schedule' in cards:
+                cards['no_schedule'].set_value(str(stats['no_schedule']))
+            if 'today' in cards:
+                cards['today'].set_value(f"{stats['today_ok']} / {stats['today_failed']}")
+                cards['today'].set_tooltip(
+                    f"Сегодня OK: {stats['today_ok']} / ошибок: {stats['today_failed']}"
+                )
+            if 'duration' in cards:
+                cards['duration'].set_value(format_duration(stats['avg_duration_sec']))
+        if hasattr(self.main_window, 'notify_operations'):
+            try:
+                self.main_window.notify_operations.check_errors(datasets)
+            except Exception:
+                pass
+
+    def update_history_table(self, dataset):
+        """Заполняет вкладку «История» историей обновлений выбранного датасета."""
+        table = getattr(self.main_window, 'history_table', None)
+        if table is None:
+            return
+        table.setRowCount(0)
+        if not dataset:
+            return
+        history = []
+        try:
+            integration = getattr(self.main_window, 'integration', None)
+            dataset_id = dataset.get('id')
+            workspace_id = (dataset.get('workspaceId') or dataset.get('workspace_id')
+                            or self.main_window.current_workspace)
+            if integration is not None and dataset_id and workspace_id:
+                history = integration.get_refresh_history(dataset_id, workspace_id, limit=100) or []
+        except Exception as e:
+            self.main_window.log_message(f"Не удалось загрузить историю обновлений: {e}")
+            history = []
+        table.setRowCount(len(history))
+        for row, entry in enumerate(history):
+            start = entry.get('startTimeLocal') or entry.get('startTime') or '—'
+            end = entry.get('endTimeLocal') or entry.get('endTime') or '—'
+            status = entry.get('status', '')
+            rtype = entry.get('refreshType', '')
+            duration = entry.get('durationFormatted') or (
+                f"{int(entry.get('durationSeconds', 0))} с"
+                if entry.get('durationSeconds') is not None else '—'
+            )
+            table.setItem(row, 0, QTableWidgetItem(str(start)))
+            table.setItem(row, 1, QTableWidgetItem(str(end)))
+            table.setItem(row, 2, QTableWidgetItem(str(status)))
+            table.setItem(row, 3, QTableWidgetItem(str(rtype)))
+            table.setItem(row, 4, QTableWidgetItem(str(duration)))
     
     def get_workspace_name(self, workspace_id):
         """Возвращает имя рабочей области по ID."""
@@ -505,3 +632,6 @@ class DataLoadingMethods(BaseOperations):
         refresh_schedule = dataset.get('refresh_schedule', {})
         if hasattr(self.main_window, 'load_schedule_to_ui'):
             self.main_window.load_schedule_to_ui(refresh_schedule)
+
+        # Обновляем вкладку «История» для выбранного датасета
+        self.update_history_table(dataset)

@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QLabel, QVBoxLayout, QHBoxLayout,
     QWidget, QProgressBar, QTextEdit, QComboBox, QCheckBox, QTabWidget
 )
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QFont, QColor, QBrush
 
 
@@ -32,7 +32,8 @@ def create_group_box(title: str, layout=None) -> QGroupBox:
 
 
 def create_button(text: str, tooltip: str = None, callback=None,
-                  style: str = "default", fixed_height: int = None) -> QPushButton:
+                  style: str = "default", fixed_height: int = None,
+                  icon=None) -> QPushButton:
     """
     Создает кнопку с текстом и опциональным обработчиком.
 
@@ -51,6 +52,9 @@ def create_button(text: str, tooltip: str = None, callback=None,
         btn.setToolTip(tooltip)
     if callback:
         btn.clicked.connect(callback)
+    if icon is not None:
+        btn.setIcon(icon)
+        btn.setIconSize(QSize(16, 16))
 
     # Применяем стиль в манере SAP BO Collector
     if style in ("primary", "secondary", "danger"):
