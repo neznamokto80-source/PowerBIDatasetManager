@@ -77,28 +77,30 @@ class UIToolbars:
         self.main.sidebar_toggle_btn = sidebar_btn
         layout.addWidget(sidebar_btn)
 
-        # Кнопка "Подключить Power BI Service (облако)"
+        # Кнопка "Подключить Power BI Service (облако)" — выбранный режим подсвечен
         connect_cloud_btn = create_button(
             "Облако",
-            tooltip="Подключить Power BI Service (облако)",
+            tooltip="Режим Power BI Service (облако)",
             callback=self.main.connect_to_powerbi,
             style="primary",
             fixed_height=36,
             icon=self._icon('cloud'),
         )
+        connect_cloud_btn.setCheckable(True)
         self.main.connect_cloud_btn = connect_cloud_btn
         layout.addWidget(connect_cloud_btn)
         self.main.action_buttons.append(connect_cloud_btn)
 
-        # Кнопка "Подключить Power BI Report Server"
+        # Кнопка "Подключить Power BI Report Server" — выбранный режим подсвечен
         connect_server_btn = create_button(
             "Сервер",
-            tooltip="Подключить Power BI Report Server",
+            tooltip="Режим Power BI Report Server (сервер)",
             callback=self.main.connect_to_powerbi_report_server,
             style="secondary",
             fixed_height=36,
             icon=self._icon('server'),
         )
+        connect_server_btn.setCheckable(True)
         self.main.connect_server_btn = connect_server_btn
         layout.addWidget(connect_server_btn)
         self.main.action_buttons.append(connect_server_btn)
@@ -115,13 +117,6 @@ class UIToolbars:
         self.main.refresh_btn = refresh_btn
         layout.addWidget(refresh_btn)
         self.main.action_buttons.append(refresh_btn)
-
-        # Цветной бейдж режима «Облако» / «Сервер»
-        self.main.mode_badge = QLabel("Не подключено")
-        self.main.mode_badge.setObjectName("mode_badge")
-        self.main.mode_badge.setProperty("mode", "off")
-        self.main.mode_badge.setToolTip("Текущий режим подключения")
-        layout.addWidget(self.main.mode_badge)
 
         # Растягиваемое пространство между левыми и правыми кнопками
         layout.addStretch()

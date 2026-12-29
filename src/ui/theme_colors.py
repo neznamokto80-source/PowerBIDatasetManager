@@ -3,17 +3,16 @@
 """
 Модуль цветового оформления приложения Power BI Monitor.
 
-Применяет CSS-темы Catppuccin (Mocha / Latte) через setStyleSheet,
-адаптированные из проекта SAP BO Data Collector.
-
-Содержит:
-  - ThemeColors — класс с цветами для подсветки строк таблиц
-  - Применение темы ко всему приложению через apply_theme_to_app
+Цвета берутся из дизайн-системы (ui.design.tokens, по образцу CMDB):
+тёмная и светлая палитры, вычисленные роли статусов, «пилюль» и ссылок.
+Применение темы — через ui.design.theme.apply_theme.
 """
 
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtGui import QColor
 
+from .design import theme as design_theme
+from .design import tokens
 from .themes import (
     THEMES,
     THEME_NAMES,
@@ -21,43 +20,50 @@ from .themes import (
     get_log_colors,
 )
 
+# Виды статусов -> роли палитры для «пилюль» и полосы статуса.
+_PILL_ROLES = {
+    "ok": ("badge_success_bg", "badge_success_text"),
+    "error": ("badge_danger_bg", "badge_danger_text"),
+    "warning": ("badge_warning_bg", "badge_warning_text"),
+    "disabled": ("badge_muted_bg", "badge_muted_text"),
+    "neutral": ("badge_muted_bg", "badge_muted_text"),
+    "no_schedule": ("badge_warning_bg", "badge_warning_text"),
+}
+
+
+def _palette(theme) -> tokens.Palette:
+    return tokens.get_palette(tokens.normalize_theme_id(theme, "light"))
+
 
 class ThemeColors:
     """
     Класс, содержащий цветовые константы для тем приложения.
 
     Отвечает за подсветку строк таблиц (ошибки, выключенное автообновление,
-    отсутствие расписания). Сами темы (CSS) лежат в модуле themes.
+    отсутствие расписания), «пилюли» статусов, ссылки и иконки.
     """
 
-    # ===== Цвета для тёмной темы (Catppuccin Mocha) =====
+    # ===== Цвета для тёмной темы =====
+    DARK_ERROR = tokens.palette("dark").danger
+    DARK_DISABLED = tokens.palette("dark").disabled_bg
+    DARK_NOT_SCHEDULED = tokens.palette("dark").warning
 
-    # Цвета для выделения строк
-    DARK_ERROR = "#f38ba8"          # красный (розовый) для ошибок
-    DARK_DISABLED = "#313244"       # тёмно-серый для выключенного автообновления
-    DARK_NOT_SCHEDULED = "#f9e2af"  # жёлтый для "не запланировано"
-
-    # ===== Цвета для светлой темы (Catppuccin Latte) =====
-
-    LIGHT_ERROR = "#d20f39"         # красный для ошибок
-    LIGHT_DISABLED = "#ccd0da"      # светло-серый для выключенного автообновления
-    LIGHT_NOT_SCHEDULED = "#df8e1d" # жёлтый для "не запланировано"
+    # ===== Цвета для светлой темы =====
+    LIGHT_ERROR = tokens.palette("light").danger
+    LIGHT_DISABLED = tokens.palette("light").disabled_bg
+    LIGHT_NOT_SCHEDULED = tokens.palette("light").warning
 
     # ===== Утилитарные методы =====
 
     @staticmethod
     def get_error_color(theme="Светлая"):
         """Возвращает QColor для выделения ошибок."""
-        if theme == "Тёмная":
-            return QColor(ThemeColors.DARK_ERROR)
-        return QColor(ThemeColors.LIGHT_ERROR)
+        return QColor(_palette(theme).danger)
 
     @staticmethod
     def get_disabled_color(theme="Светлая"):
         """Возвращает QColor для выключенного автообновления."""
-        if theme == "Тёмная":
-            return QColor(ThemeColors.DARK_DISABLED)
-        return QColor(ThemeColors.LIGHT_DISABLED)
+        return QColor(_palette(theme).disabled_bg)
 
     @staticmethod
     def get_disabled_color_alt(theme="Светлая"):
@@ -67,63 +73,64 @@ class ThemeColors:
     @staticmethod
     def get_not_scheduled_color(theme="Светлая"):
         """Возвращает QColor для строк, где следующее обновление не запланировано."""
-        if theme == "Тёмная":
-            return QColor(ThemeColors.DARK_NOT_SCHEDULED)
-        return QColor(ThemeColors.LIGHT_NOT_SCHEDULED)
+        return QColor(_palette(theme).warning)
 
     @staticmethod
     def get_link_color(theme="Светлая"):
         """Возвращает QColor для текста-ссылки."""
-        if theme == "Тёмная":
-            return QColor("#89b4fa")
-        return QColor("#1e66f5")
+        return QColor(_palette(theme).link)
 
     @staticmethod
     def get_icon_color(theme="Светлая"):
         """Возвращает hex-цвет иконок для темы."""
-        if theme == "Тёмная":
-            return "#a6adc8"
-        return "#5c6070"
+        return _palette(theme).text_muted
 
-    # ===== Спокойные статусы: полоса слева и «пилюли» =====
+    # ===== Статусы: цвет и «пилюли» =====
 
+    #: Виды статусов -> роли палитры.
     _STATUS_PALETTE = {
         "Тёмная": {
-            "ok": "#a6e3a1",
-            "error": "#f38ba8",
-            "warning": "#f9e2af",
-            "disabled": "#9399b2",
-            "neutral": "#a6adc8",
+            "ok": tokens.palette("dark").success,
+            "error": tokens.palette("dark").danger,
+            "warning": tokens.palette("dark").warning,
+            "disabled": tokens.palette("dark").text_muted,
+            "neutral": tokens.palette("dark").text_muted,
+            "no_schedule": tokens.palette("dark").warning,
         },
         "Светлая": {
-            "ok": "#2e7d32",
-            "error": "#c93b4d",
-            "warning": "#b7791f",
-            "disabled": "#6c6f80",
-            "neutral": "#5c5f70",
+            "ok": tokens.palette("light").success,
+            "error": tokens.palette("light").danger,
+            "warning": tokens.palette("light").warning,
+            "disabled": tokens.palette("light").text_muted,
+            "neutral": tokens.palette("light").text_muted,
+            "no_schedule": tokens.palette("light").warning,
         },
     }
 
     @staticmethod
     def _palette(theme):
-        if theme == "Тёмная" or str(theme).startswith("Тёмная"):
-            return ThemeColors._STATUS_PALETTE["Тёмная"]
-        return ThemeColors._STATUS_PALETTE["Светлая"]
+        return _palette(theme)
 
     @staticmethod
     def get_status_color(kind, theme="Светлая"):
         """Возвращает hex-цвет для типа статуса."""
-        palette = ThemeColors._palette(theme)
-        return palette.get(kind, palette["neutral"])
+        pal = _palette(theme)
+        roles = {
+            "ok": "success",
+            "error": "danger",
+            "warning": "warning",
+            "disabled": "text_muted",
+            "neutral": "text_muted",
+            "no_schedule": "warning",
+        }
+        return pal.get(roles.get(kind, "text_muted"))
 
     @staticmethod
     def get_pill_colors(kind, theme="Светлая"):
         """Возвращает (фон, текст) QColor для «пилюли» статуса."""
-        palette = ThemeColors._palette(theme)
-        base = QColor(palette.get(kind, palette["neutral"]))
-        bg = QColor(base)
-        bg.setAlpha(45 if theme != "Тёмная" else 55)
-        return bg, base
+        pal = _palette(theme)
+        bg_role, fg_role = _PILL_ROLES.get(kind, _PILL_ROLES["neutral"])
+        return QColor(pal.get(bg_role)), QColor(pal.get(fg_role))
 
     @staticmethod
     def dataset_row_kind(dataset):
@@ -238,14 +245,6 @@ class ThemeColors:
           1. Ошибка последнего обновления (LastStatus содержит error/failed/ошибку) -> красный
           2. Нет настроенного обновления (нет расписаний / следующее не запланировано) -> жёлтый
           3. Все остальные случаи -> None (без подсветки)
-
-        Args:
-            report: Словарь с информацией об отчёте PBIRS
-                (ключи: LastStatus, RefreshPlansList, RefreshPlansDetails, NextRunDisplay).
-            theme: Имя темы ("Тёмная"/"Светлая").
-
-        Returns:
-            QColor или None.
         """
         # 1. Сначала ошибки (красный)
         last_status = str(report.get('LastStatus', '') or '').lower()
@@ -274,7 +273,7 @@ class ThemeColors:
 
 def get_active_theme():
     """
-    Возвращает имя активной темы по умолчанию.
+    Возвращает имя активной темы.
     Если на приложении уже применена одна из известных тем, возвращает её.
     """
     app = QApplication.instance()
@@ -283,31 +282,17 @@ def get_active_theme():
         for name, css in THEMES.items():
             if sheet == css:
                 return name
-    return DEFAULT_THEME_NAME
+        return design_theme.theme_manager.theme_name
+    return design_theme.theme_manager.theme_name or DEFAULT_THEME_NAME
 
 
 def apply_theme_to_app(theme_name=None):
     """
-    Применяет тему ко всему приложению через setStyleSheet.
+    Применяет тему ко всему приложению (Fusion, QPalette, QSS, переполировка).
 
     Args:
         theme_name: Имя темы (см. THEME_NAMES). Если None — применяется тема по умолчанию.
     """
     if theme_name is None:
         theme_name = DEFAULT_THEME_NAME
-    if theme_name not in THEMES:
-        theme_name = DEFAULT_THEME_NAME
-
-    app = QApplication.instance()
-    if app is None:
-        return
-
-    # Важно: Fusion-стиль обеспечивает корректную работу кастомных QSS
-    app.setStyle("Fusion")
-    app.setStyleSheet(THEMES[theme_name])
-
-    # Обновляем стиль всех виджетов
-    for widget in app.topLevelWidgets():
-        widget.style().unpolish(widget)
-        widget.style().polish(widget)
-        widget.update()
+    design_theme.apply_theme(QApplication.instance(), tokens.normalize_theme_id(theme_name))

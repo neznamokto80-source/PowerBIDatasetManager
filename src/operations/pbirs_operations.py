@@ -7,6 +7,7 @@
 
 import logging
 import os
+import tempfile
 import traceback
 from typing import List, Dict, Any, Optional
 
@@ -18,6 +19,7 @@ from src.core.connection_manager import ConnectionManager
 from src.operations.base_operations import BaseOperations
 from src.utils.pbirs_data_enricher import enrich_reports_list, extract_data_sources_for_table
 from src.utils.pbirs_formatter import format_datetime
+from src.utils.pbix_to_pbit import PbixToPbitError, convert_pbix_to_pbit
 
 logger = logging.getLogger(__name__)
 
@@ -325,9 +327,8 @@ class PBIRSOperations(BaseOperations):
                 self.main_window.update_pbirs_details_table(enriched_reports, name_filter)
                 self.main_window.log_message("✓ Таблица деталей PBIRS обновлена")
             
-            # Обновляем комбобокс выбора отчета на вкладке "Детали PBIRS"
-            if hasattr(self.main_window, 'pbirs_details_report_combo'):
-                self._update_pbirs_details_report_combo(enriched_reports)
+            # Комбобокс выбора отчёта на вкладке «Детали PBIRS» обновляется
+            # в apply_filters с учётом единого фильтра по названию и папки.
             
         except Exception as e:
             self.main_window.log_message(f"✗ Ошибка при загрузке отчетов PBIRS: {e}")
@@ -404,76 +405,97 @@ class PBIRSOperations(BaseOperations):
     
     def _update_pbirs_details_report_combo(self, reports):
         """
-        Обновляет комбобокс выбора отчета на вкладке "Детали PBIRS".
-        
-        Args:
-            reports: Список отчетов (обогащенные данные)
+        Синхронизирует вкладку «Детали PBIRS» со списком отчётов.
+
+        Комбобокса выбора больше нет: показывается текущий отчёт, если он
+        прошёл фильтр, иначе первый подходящий; если отчётов нет — поля пустые.
         """
-        if not hasattr(self.main_window, 'pbirs_details_report_combo'):
-            return
-        
-        combo = self.main_window.pbirs_details_report_combo
-        current_text = combo.currentText()
-        
-        combo.clear()
-        combo.addItem("-- Выберите отчет --", None)
-        
-        for report in reports:
-            name = report.get('Name', 'Без имени')
-            path = report.get('Path', '')
-            report_id = report.get('Id', '')
-            # Отображаем полный путь отчета (Path), чтобы различать отчеты
-            # с одинаковым именем в разных папках
-            display_text = path if path else name
-            combo.addItem(display_text, report)
-        
-        # Восстанавливаем предыдущий выбор, если возможно
-        index = combo.findText(current_text)
-        if index >= 0:
-            combo.setCurrentIndex(index)
-        else:
-            combo.setCurrentIndex(0)
-        
-        self.main_window.log_message(f"✓ Комбобокс отчетов PBIRS обновлен: {len(reports)} отчетов")
+        reports = list(reports or [])
+        current = getattr(self.main_window, 'current_pbirs_report', None)
+        current_id = current.get('Id') if isinstance(current, dict) else None
+        chosen = None
+        if current_id:
+            for report in reports:
+                if report.get('Id') == current_id:
+                    chosen = report
+                    break
+        if chosen is None and reports:
+            chosen = reports[0]
+        self.main_window.current_pbirs_report = chosen
+        ui_ops = getattr(self.main_window, 'ui_operations', None)
+        if ui_ops is not None and hasattr(ui_ops, 'show_pbirs_details_for_report'):
+            ui_ops.show_pbirs_details_for_report(chosen)
 
     # ========== Методы управления отчётами (загрузка/удаление/скачивание) ==========
 
-    def download_pbirs_report(self, report_id: str, report_name: str, report_type: str = "PowerBIReports"):
+    @staticmethod
+    def _save_content_as_pbit(content: bytes, target: str) -> str:
+        """Сохраняет PBIX-байты как шаблон .pbit через pbi-tools."""
+        with tempfile.TemporaryDirectory(prefix='pbix_dl_') as temp_dir:
+            pbix_tmp = os.path.join(temp_dir, 'source.pbix')
+            with open(pbix_tmp, 'wb') as f:
+                f.write(content)
+            return convert_pbix_to_pbit(pbix_tmp, target)
+
+    def download_pbirs_report(self, report_id: str, report_name: str,
+                              report_type: str = "PowerBIReports",
+                              as_pbit: bool = False):
         """
         Скачивает отчёт с сервера и сохраняет в файл.
-        
-        Args:
-            report_id: ID отчёта
-            report_name: Имя отчёта (для предложения имени файла)
-            report_type: Тип отчёта ("PowerBIReports" или "Reports")
+
+        При as_pbit=True сохраняет шаблон .pbit (через pbi-tools):
+        только для отчётов Power BI (.pbix), без данных.
         """
         client = self.main_window.client
         if not client or not hasattr(client, 'download_report_content'):
             self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
             return
-        
+
         # Нормализуем тип (ReportType может быть 'PowerBIReport' без s)
         report_type = PowerBIReportServerClient.normalize_report_type(report_type)
+        if as_pbit and report_type != "PowerBIReports":
+            QMessageBox.warning(
+                self.main_window, "Шаблон .pbit",
+                "Шаблон .pbit можно создать только для отчёта Power BI (.pbix).\n"
+                "Paginated-отчёты (.rdl) не поддерживаются."
+            )
+            return
         # Определяем расширение файла
-        extension = ".pbix" if report_type == "PowerBIReports" else ".rdl"
+        if as_pbit:
+            extension = ".pbit"
+        elif report_type == "PowerBIReports":
+            extension = ".pbix"
+        else:
+            extension = ".rdl"
         default_name = f"{_safe_filename(report_name)}{extension}"
-        
+
         # Диалог сохранения файла
+        title = (f"Сохранить шаблон {report_name}" if as_pbit
+                 else f"Скачать отчёт {report_name}")
         file_path, _ = QFileDialog.getSaveFileName(
             self.main_window,
-            f"Скачать отчёт {report_name}",
+            title,
             default_name,
             f"Файлы отчётов (*{extension});;Все файлы (*)"
         )
-        
+
         if not file_path:
             return  # Пользователь отменил
-        
+
         try:
             content = client.download_report_content(report_id, report_type)
-            with open(file_path, 'wb') as f:
-                f.write(content)
-            self.main_window.log_message(f"✓ Отчёт '{report_name}' скачан: {file_path} ({len(content)} байт)")
+            if as_pbit:
+                file_path = self._save_content_as_pbit(content, file_path)
+                self.main_window.log_message(
+                    f"✓ Шаблон '{report_name}' сохранён: {file_path}"
+                )
+            else:
+                with open(file_path, 'wb') as f:
+                    f.write(content)
+                self.main_window.log_message(f"✓ Отчёт '{report_name}' скачан: {file_path} ({len(content)} байт)")
+        except PbixToPbitError as e:
+            self.main_window.log_message(f"✗ Не удалось создать шаблон '{report_name}': {e}")
+            QMessageBox.warning(self.main_window, "Шаблон .pbit", str(e))
         except Exception as e:
             self.main_window.log_message(f"✗ Ошибка при скачивании отчёта '{report_name}': {e}")
 
@@ -648,8 +670,11 @@ class PBIRSOperations(BaseOperations):
         if errors:
             QMessageBox.warning(self.main_window, "Расписания PBIRS", summary + "\n" + "\n".join(errors))
 
-    def download_reports_batch(self, reports):
-        """Пакетное скачивание отчётов PBIRS в выбранную папку."""
+    def download_reports_batch(self, reports, as_pbit: bool = False):
+        """Пакетное скачивание отчётов PBIRS в выбранную папку.
+
+        При as_pbit=True сохраняет шаблоны .pbit (только отчёты Power BI).
+        """
         if not reports:
             self.main_window.log_message("Не выбраны отчёты PBIRS для скачивания")
             return
@@ -658,19 +683,30 @@ class PBIRSOperations(BaseOperations):
             self.main_window.log_message("✗ Клиент PBIRS не инициализирован")
             return
 
-        directory = QFileDialog.getExistingDirectory(self.main_window, "Папка для сохранения отчётов")
+        dialog_title = ("Папка для сохранения шаблонов PBIT" if as_pbit
+                        else "Папка для сохранения отчётов")
+        directory = QFileDialog.getExistingDirectory(self.main_window, dialog_title)
         if not directory:
             return
 
         saved = 0
         errors = []
+        notes = []
         used_names = set()
         for report in reports:
             name = report.get('Name', 'Без имени') or 'report'
             report_type = PowerBIReportServerClient.normalize_report_type(
                 report.get('ReportType', 'PowerBIReports')
             )
-            extension = '.pbix' if report_type == 'PowerBIReports' else '.rdl'
+            if as_pbit and report_type != 'PowerBIReports':
+                notes.append(f"{name}: шаблон .pbit только для PBIX (.rdl пропущен)")
+                continue
+            if as_pbit:
+                extension = '.pbit'
+            elif report_type == 'PowerBIReports':
+                extension = '.pbix'
+            else:
+                extension = '.rdl'
             safe_name = _safe_filename(name)
             base_name = f"{safe_name}{extension}"
             file_name = base_name
@@ -682,29 +718,38 @@ class PBIRSOperations(BaseOperations):
             target = os.path.join(directory, file_name)
             try:
                 content = client.download_report_content(report.get('Id', ''), report_type)
-                with open(target, 'wb') as f:
-                    f.write(content)
-                saved += 1
-                self.main_window.log_message(
-                    f"✓ '{name}' скачан: {target} ({len(content)} байт)"
-                )
+                if as_pbit:
+                    self._save_content_as_pbit(content, target)
+                    saved += 1
+                    self.main_window.log_message(f"✓ Шаблон '{name}' сохранён: {target}")
+                else:
+                    with open(target, 'wb') as f:
+                        f.write(content)
+                    saved += 1
+                    self.main_window.log_message(
+                        f"✓ '{name}' скачан: {target} ({len(content)} байт)"
+                    )
             except Exception as e:
                 errors.append(f"{name}: {e}")
                 self.main_window.log_message(f"✗ Ошибка скачивания '{name}': {e}")
 
-        summary = f"Скачано отчётов: {saved} из {len(reports)} в {directory}"
+        what = "шаблонов PBIT" if as_pbit else "отчётов"
+        summary = f"Скачано {what}: {saved} из {len(reports)} в {directory}"
         if errors:
             summary += f". Ошибок: {len(errors)}"
         self.main_window.log_message(summary)
         if hasattr(self.main_window, 'show_toast'):
             self.main_window.show_toast(summary, "success" if not errors else "error")
-        if errors:
-            QMessageBox.warning(self.main_window, "Скачивание отмеченных", summary + "\n" + "\n".join(errors))
+        details = errors + notes
+        title = "Скачивание шаблонов PBIT" if as_pbit else "Скачивание отмеченных"
+        if details:
+            QMessageBox.warning(self.main_window, title, summary + "\n" + "\n".join(details))
         else:
-            QMessageBox.information(self.main_window, "Скачивание отмеченных", summary)
+            QMessageBox.information(self.main_window, title, summary)
 
-    def download_cloud_reports_batch(self, datasets):
-        """Скачивает .pbix для отчётов Power BI Service, связанных с выбранными датасетами."""
+    def download_cloud_reports_batch(self, datasets, as_pbit: bool = False):
+        """Скачивает .pbix (или шаблон .pbit) для отчётов Power BI Service,
+        связанных с выбранными датасетами."""
         if not datasets:
             self.main_window.log_message("Не выбраны датасеты для скачивания PBIX")
             return
@@ -713,10 +758,12 @@ class PBIRSOperations(BaseOperations):
             self.main_window.log_message("✗ Клиент Power BI не поддерживает экспорт PBIX")
             return
 
-        directory = QFileDialog.getExistingDirectory(self.main_window, "Папка для сохранения PBIX")
+        title_dir = "Папка для сохранения шаблонов PBIT" if as_pbit else "Папка для сохранения PBIX"
+        directory = QFileDialog.getExistingDirectory(self.main_window, title_dir)
         if not directory:
             return
 
+        extension = '.pbit' if as_pbit else '.pbix'
         saved = 0
         errors = []
         notes = []
@@ -747,19 +794,24 @@ class PBIRSOperations(BaseOperations):
                     rep_id = rep.get('id', '')
                     rep_name = rep.get('name') or ds_name
                     safe_name = _safe_filename(rep_name)
-                    file_name = f"{safe_name}.pbix"
+                    file_name = f"{safe_name}{extension}"
                     counter = 1
                     while file_name.lower() in used_names or os.path.exists(os.path.join(directory, file_name)):
-                        file_name = f"{safe_name}_{counter}.pbix"
+                        file_name = f"{safe_name}_{counter}{extension}"
                         counter += 1
                     used_names.add(file_name.lower())
                     target = os.path.join(directory, file_name)
                     try:
                         content = client.export_report_pbix(ws_id, rep_id)
-                        with open(target, 'wb') as f:
-                            f.write(content)
-                        saved += 1
-                        self.main_window.log_message(f"✓ '{rep_name}' скачан: {target} ({len(content)} байт)")
+                        if as_pbit:
+                            self._save_content_as_pbit(content, target)
+                            saved += 1
+                            self.main_window.log_message(f"✓ Шаблон '{rep_name}' сохранён: {target}")
+                        else:
+                            with open(target, 'wb') as f:
+                                f.write(content)
+                            saved += 1
+                            self.main_window.log_message(f"✓ '{rep_name}' скачан: {target} ({len(content)} байт)")
                     except Exception as e:
                         errors.append(f"{rep_name}: {e}")
                         self.main_window.log_message(f"✗ Ошибка скачивания PBIX '{rep_name}': {e}")
@@ -767,17 +819,19 @@ class PBIRSOperations(BaseOperations):
             if hasattr(self.main_window, 'set_busy'):
                 self.main_window.set_busy(False)
 
-        summary = f"Скачано PBIX: {saved} в {directory}"
+        what = "шаблонов PBIT" if as_pbit else "PBIX"
+        summary = f"Скачано {what}: {saved} в {directory}"
         if errors:
             summary += f". Ошибок: {len(errors)}"
         self.main_window.log_message(summary)
         if hasattr(self.main_window, 'show_toast'):
             self.main_window.show_toast(summary, "success" if saved and not errors else "error")
         details = errors + notes
+        title = "Шаблоны PBIT из облака" if as_pbit else "Скачивание PBIX из облака"
         if details:
-            QMessageBox.warning(self.main_window, "Скачивание PBIX из облака", summary + "\n" + "\n".join(details))
+            QMessageBox.warning(self.main_window, title, summary + "\n" + "\n".join(details))
         else:
-            QMessageBox.information(self.main_window, "Скачивание PBIX из облака", summary)
+            QMessageBox.information(self.main_window, title, summary)
 
     def check_pbirs_report_permissions(self, report_id: str) -> bool:
         """

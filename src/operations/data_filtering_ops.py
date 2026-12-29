@@ -34,11 +34,13 @@ class DataFilteringOperations(BaseOperations):
         super().__init__(main_window)
     
     def _shared_report_name_filter(self):
-        """Общий фильтр по названию отчёта для всех вкладок PBIRS."""
+        """Единый фильтр по названию (облако и сервер)."""
+        if hasattr(self.main_window, 'get_name_filter'):
+            return self.main_window.get_name_filter()
         if hasattr(self.main_window, 'get_shared_report_name_filter'):
             return self.main_window.get_shared_report_name_filter()
-        field = getattr(self.main_window, 'pbirs_report_name_filter', None)
-        return field.text().strip() if field is not None else ''
+        combo = getattr(self.main_window, 'name_filter_combo', None)
+        return combo.filter_text() if combo is not None else ''
 
     # ========== Методы фильтрации ==========
     
@@ -58,6 +60,12 @@ class DataFilteringOperations(BaseOperations):
         Если ни один чекбокс не выбран — показываются все датасеты.
         Текстовый фильтр по названию работает как AND (дополнительное сужение).
         """
+        # Обновляем варианты автоподстановки единого фильтра
+        if hasattr(self.main_window, 'update_name_filter_items'):
+            self.main_window.update_name_filter_items([
+                ds.get('name', '') for ds in (self.main_window.datasets or [])
+            ])
+
         if not self.main_window.datasets:
             return
         
@@ -80,9 +88,7 @@ class DataFilteringOperations(BaseOperations):
             checkbox_filters.append('refreshed_today')
         
         # Получаем текстовый фильтр по названию (AND)
-        name_filter_text = None
-        if hasattr(self.main_window, 'dataset_name_filter') and self.main_window.dataset_name_filter:
-            name_filter_text = self.main_window.dataset_name_filter.text().strip().lower()
+        name_filter_text = self._shared_report_name_filter().lower() or None
         
         filtered_datasets = []
         
@@ -160,6 +166,13 @@ class DataFilteringOperations(BaseOperations):
         
         # Обновляем таблицу и дерево отфильтрованными данными
         self.main_window.update_dataset_table(filtered_datasets)
+
+        # KPI-карточки показывают отфильтрованные данные (как в режиме сервера)
+        if hasattr(self.main_window, 'update_stats'):
+            try:
+                self.main_window.update_stats(filtered_datasets)
+            except Exception:
+                pass
         
         # Обновляем дерево датасетов
         self.main_window.dataset_tree.clear()
@@ -197,6 +210,12 @@ class DataFilteringOperations(BaseOperations):
         
         reports = self.main_window.pbirs_reports
         filtered_reports = []
+
+        # Обновляем варианты автоподстановки единого фильтра
+        if hasattr(self.main_window, 'update_name_filter_items'):
+            self.main_window.update_name_filter_items([
+                report.get('Name', '') for report in reports
+            ])
         
         # Определяем выбранную папку для фильтрации
         selected_folder = None
@@ -226,6 +245,14 @@ class DataFilteringOperations(BaseOperations):
                     folder_filtered.append(report)
             else:
                 folder_filtered.append(report)
+
+        # Единый фильтр по названию сужает список по «И» с остальными фильтрами
+        name_filter = self._shared_report_name_filter().lower()
+        if name_filter:
+            folder_filtered = [
+                report for report in folder_filtered
+                if name_filter in str(report.get('Name', '')).lower()
+            ]
         
         # Определяем, какие чекбоксы активны
         checkbox_filters = []

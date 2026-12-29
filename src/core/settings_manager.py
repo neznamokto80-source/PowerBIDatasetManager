@@ -18,6 +18,7 @@ DEFAULT_SETTINGS = {
     "theme": None,  # None = тема по умолчанию из themes.py
     "raw_logs_enabled": False,
     "raw_logs_path": "debug",
+    "pbi_tools_path": "",
     "monitor_interval_sec": 30,
     "telegram": {
         "enabled": False,

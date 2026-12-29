@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (
     QGroupBox, QTreeWidget, QCheckBox, QRadioButton, QTableWidget, QHeaderView,
     QAbstractItemView, QTabWidget, QTextEdit, QFormLayout,
     QProgressBar, QLineEdit, QListWidget, QGridLayout, QFrame,
-    QSizePolicy, QStackedWidget
+    QSizePolicy, QStackedWidget, QScrollArea
 )
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QFont, QColor
@@ -37,6 +37,7 @@ from .widgets import (
 from .table_export import install_table_export
 from .widgets.workspace_tree import WorkspaceTree
 from .widgets.link_cursor import install_link_cursor
+from .widgets.filter_combo import NameFilterCombo
 
 
 class UIPanels:
@@ -57,11 +58,13 @@ class UIPanels:
         return get_icon(name, ThemeColors.get_icon_color(theme))
     
     def create_left_panel(self):
-        """Создает левую панель навигации."""
+        """Создает левую панель навигации в прокручиваемой области.
+
+        Прокрутка нужна, чтобы при низком окне подписи и кнопки не обрезались.
+        """
         panel = QWidget()
         panel.setObjectName("sidebar")
-        panel.setMinimumWidth(240)
-        panel.setMaximumWidth(320)
+        panel.setMinimumWidth(280)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
@@ -103,16 +106,20 @@ class UIPanels:
         filter_layout.setSpacing(8)
         
         # === Фильтры для Power BI Service (облако) ===
-        self.main.filter_enabled = create_check_box("Только с включенным обновлением")
+        # Подписи короткие, чтобы текст не обрезался в боковой панели
+        self.main.filter_enabled = create_check_box("Включённое обновление")
+        self.main.filter_enabled.setToolTip("Только датасеты с включённым обновлением")
         self.main.filter_enabled.stateChanged.connect(lambda state, cb=self.main.filter_enabled: self.main.apply_filters())
         filter_layout.addWidget(self.main.filter_enabled)
         
-        self.main.filter_recent = create_check_box("Только с выключенным обновлением")
+        self.main.filter_recent = create_check_box("Выключенное обновление")
+        self.main.filter_recent.setToolTip("Только датасеты с выключенным обновлением")
         self.main.filter_recent.stateChanged.connect(lambda state, cb=self.main.filter_recent: self.main.apply_filters())
         filter_layout.addWidget(self.main.filter_recent)
         
         # Новые фильтры
-        self.main.filter_errors = create_check_box("С ошибками при обновлении")
+        self.main.filter_errors = create_check_box("С ошибками")
+        self.main.filter_errors.setToolTip("Датасеты с ошибкой обновления")
         self.main.filter_errors.stateChanged.connect(lambda state, cb=self.main.filter_errors: self.main.apply_filters())
         filter_layout.addWidget(self.main.filter_errors)
         
@@ -145,7 +152,8 @@ class UIPanels:
         self.main.filter_pbirs_success.stateChanged.connect(lambda state, cb=self.main.filter_pbirs_success: self.main.apply_filters())
         filter_layout.addWidget(self.main.filter_pbirs_success)
         
-        self.main.filter_pbirs_errors = create_check_box("С ошибками последнего обновления")
+        self.main.filter_pbirs_errors = create_check_box("С ошибками обновления")
+        self.main.filter_pbirs_errors.setToolTip("Отчёты с ошибкой последнего обновления")
         self.main.filter_pbirs_errors.stateChanged.connect(lambda state, cb=self.main.filter_pbirs_errors: self.main.apply_filters())
         filter_layout.addWidget(self.main.filter_pbirs_errors)
         
@@ -153,7 +161,8 @@ class UIPanels:
         self.main.filter_pbirs_in_progress.stateChanged.connect(lambda state, cb=self.main.filter_pbirs_in_progress: self.main.apply_filters())
         filter_layout.addWidget(self.main.filter_pbirs_in_progress)
         
-        self.main.filter_pbirs_same_time = create_check_box("Одинаковое время обновления")
+        self.main.filter_pbirs_same_time = create_check_box("Одинаковое время")
+        self.main.filter_pbirs_same_time.setToolTip("Одинаковое время обновления и источник")
         self.main.filter_pbirs_same_time.stateChanged.connect(lambda state, cb=self.main.filter_pbirs_same_time: self.main.apply_filters())
         filter_layout.addWidget(self.main.filter_pbirs_same_time)
         
@@ -163,20 +172,21 @@ class UIPanels:
         filter_layout.addWidget(self.main.filter_only_marked)
 
         marks_layout = QHBoxLayout()
-        marks_layout.setSpacing(8)
+        marks_layout.setSpacing(6)
         mark_visible_btn = create_button(
-            "Отметить видимые",
+            "Отметить",
             tooltip="Отметить все строки, показанные в таблице",
             callback=self.main.mark_visible_rows,
             icon=self._icon('check'),
         )
         clear_marks_btn = create_button(
-            "Снять отметки",
+            "Снять",
             tooltip="Снять все отметки",
             callback=self.main.clear_marks,
         )
         marks_layout.addWidget(mark_visible_btn)
         marks_layout.addWidget(clear_marks_btn)
+        marks_layout.addStretch()
         filter_layout.addLayout(marks_layout)
         
         filter_group = IconGroupBox("Фильтры")
@@ -232,7 +242,7 @@ class UIPanels:
         self.main.stop_monitor_btn.setEnabled(False)
         monitor_layout.addWidget(self.main.stop_monitor_btn)
 
-        self.main.monitor_group = IconGroupBox("Мониторинг (периодичность опроса 30 сек)")
+        self.main.monitor_group = IconGroupBox("Мониторинг не активен")
         self.main.monitor_group.setIcon(self._icon('monitor'))
         self.main.monitor_group.setLayout(monitor_layout)
         layout.addWidget(self.main.monitor_group)
@@ -240,7 +250,17 @@ class UIPanels:
         # Группа "Настройки" перенесена в отдельное окно (кнопка «Настройки» на верхней панели)
 
         layout.addStretch()
-        return panel
+
+        scroll = QScrollArea()
+        scroll.setObjectName("sidebar_scroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setWidget(panel)
+        scroll.setMinimumWidth(296)
+        scroll.setMaximumWidth(380)
+        return scroll
         
     def create_center_panel(self):
         """Создает центральную панель с информацией."""
@@ -250,9 +270,31 @@ class UIPanels:
         layout.setContentsMargins(16, 8, 16, 16)
         layout.setSpacing(8)
         
+        # Единый фильтр по названию: один на все вкладки, в одном месте
+        name_filter_layout = QHBoxLayout()
+        name_filter_layout.setSpacing(8)
+        name_filter_label = QLabel("Фильтр по названию:")
+        self.main.name_filter_combo = NameFilterCombo(
+            placeholder="Начните вводить часть названия..."
+        )
+        self.main.name_filter_combo.setToolTip(
+            "Общий фильтр по названию для всех вкладок. "
+            "Складывается по «И» с другими фильтрами. Регистр не важен."
+        )
+        self.main.name_filter_combo.currentTextChanged.connect(
+            self.main.on_name_filter_changed
+        )
+        name_filter_layout.addWidget(name_filter_label)
+        name_filter_layout.addWidget(self.main.name_filter_combo, 1)
+        layout.addLayout(name_filter_layout)
+
         # Вкладки
         self.main.tab_widget = QTabWidget()
         self.main.tab_widget.setIconSize(QSize(16, 16))
+        tab_bar = self.main.tab_widget.tabBar()
+        tab_bar.setElideMode(Qt.ElideNone)
+        tab_bar.setExpanding(False)
+        tab_bar.setUsesScrollButtons(True)
         
         # Вкладка "Обзор"
         overview_tab = self.create_overview_tab()
@@ -282,7 +324,7 @@ class UIPanels:
         # logs_tab = self.create_logs_tab()
         # self.main.tab_widget.addTab(logs_tab, "Логи")
         
-        # Блок статистики PBIRS (справа от заголовков вкладок, только для режима server)
+        # Скрытые метки старой статистики PBIRS (для совместимости; вкладки не перекрывают)
         self.main.pbirs_stats_widget = QWidget()
         stats_layout = QHBoxLayout(self.main.pbirs_stats_widget)
         stats_layout.setContentsMargins(5, 0, 5, 0)
@@ -299,9 +341,7 @@ class UIPanels:
                       self.main.pbirs_stats_state]:
             label.setVisible(False)
             stats_layout.addWidget(label)
-        
-        self.main.tab_widget.setCornerWidget(self.main.pbirs_stats_widget, Qt.TopRightCorner)
-        self.main.pbirs_stats_widget.setVisible(False)  # Скрыт: статистика теперь в KPI-карточках
+        self.main.pbirs_stats_widget.setVisible(False)
         
         # Реестр «вкладка → таблица результатов» для копирования в Excel
         self.main.result_tables = {
@@ -357,43 +397,23 @@ class UIPanels:
             _lbl.setVisible(False)
             layout.addWidget(_lbl)
         
-        # Фильтр по названию датасета
-        filter_layout = QHBoxLayout()
-        filter_layout.setSpacing(8)
-        filter_label = QLabel("Фильтр по названию:")
-        self.main.dataset_name_filter = QLineEdit()
-        self.main.dataset_name_filter.setPlaceholderText("Введите часть названия...")
-        self.main.dataset_name_filter.textChanged.connect(self.main.apply_filters)
-        filter_layout.addWidget(filter_label)
-        filter_layout.addWidget(self.main.dataset_name_filter)
-        layout.addLayout(filter_layout)
+        # Фильтр по названию — единый, в общей строке над вкладками
         
-        # Строка над таблицей: счётчик «Показано N из M» и компактный вид
+        # Строка над таблицей: счётчик «Показано N из M»
         count_layout = QHBoxLayout()
         count_layout.setSpacing(8)
         self.main.dataset_count_label = QLabel("Показано 0 из 0")
         self.main.dataset_count_label.setObjectName("subtitle")
         count_layout.addWidget(self.main.dataset_count_label)
         count_layout.addStretch()
-        self.main.dataset_compact_btn = QPushButton("Компактный вид")
-        self.main.dataset_compact_btn.setObjectName("secondary")
-        self.main.dataset_compact_btn.setCheckable(True)
-        self.main.dataset_compact_btn.setIcon(self._icon('compact'))
-        self.main.dataset_compact_btn.setIconSize(QSize(16, 16))
-        self.main.dataset_compact_btn.setCursor(Qt.PointingHandCursor)
-        self.main.dataset_compact_btn.setToolTip("Скрыть номера строк и уменьшить высоту строк")
-        self.main.dataset_compact_btn.toggled.connect(
-            lambda checked: self.main.set_compact_view(self.main.dataset_table, checked)
-        )
-        count_layout.addWidget(self.main.dataset_compact_btn)
         layout.addLayout(count_layout)
 
         # Таблица датасетов
         self.main.dataset_table = QTableWidget()
         self.main.dataset_table.setColumnCount(9)
         self.main.dataset_table.setHorizontalHeaderLabels([
-            "", "Название", "Рабочая область", "ID датасета", "Status",
-            "Последнее обновление", "Следующее", "Автообновление", "Ссылка"
+            "", "Название", "Рабочая область", "ID датасета", "Статус",
+            "Обновлено", "Следующее", "Автообновление", "Ссылка"
         ])
         # Скрыть столбец ID датасета
         self.main.dataset_table.setColumnHidden(3, True)
@@ -406,14 +426,16 @@ class UIPanels:
         ds_header = self.main.dataset_table.horizontalHeader()
         ds_header.setSectionResizeMode(0, QHeaderView.Fixed)
         self.main.dataset_table.setColumnWidth(0, 32)
-        ds_header.setSectionResizeMode(1, QHeaderView.Interactive)
+        # Название растягивается и занимает свободное место таблицы
+        ds_header.setSectionResizeMode(1, QHeaderView.Stretch)
         ds_header.setSectionResizeMode(2, QHeaderView.Interactive)
         ds_header.setSectionResizeMode(4, QHeaderView.Interactive)
         ds_header.setSectionResizeMode(5, QHeaderView.Interactive)
         ds_header.setSectionResizeMode(6, QHeaderView.Interactive)
         ds_header.setSectionResizeMode(7, QHeaderView.Interactive)
-        ds_header.setSectionResizeMode(8, QHeaderView.Interactive)
-        for _col, _w in ((1, 240), (2, 160), (4, 130), (5, 160), (6, 160), (7, 120), (8, 240)):
+        # Ссылка тоже растягивается: таблица занимает всю ширину без прокрутки
+        ds_header.setSectionResizeMode(8, QHeaderView.Stretch)
+        for _col, _w in ((2, 130), (4, 100), (5, 140), (6, 130), (7, 120)):
             self.main.dataset_table.setColumnWidth(_col, _w)
         # «Пилюли» статусов в колонке Status
         self.main.dataset_status_delegate = StatusPillDelegate(
@@ -425,6 +447,9 @@ class UIPanels:
         self.main.dataset_table.itemDoubleClicked.connect(self.main.on_dataset_double_clicked)
         self.main.dataset_table.itemChanged.connect(self.main.on_mark_changed)
         self.main.dataset_table.cellClicked.connect(self.main.on_table_cell_clicked)
+        self.main.dataset_table.itemSelectionChanged.connect(
+            self.main.on_dataset_table_selection_changed
+        )
         # Контекстное меню
         self.main.dataset_table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.main.dataset_table.customContextMenuRequested.connect(self.main.show_context_menu)
@@ -462,16 +487,8 @@ class UIPanels:
         tab = QWidget()
         layout = QVBoxLayout(tab)
         
-        # Фильтр выбора датасета с кнопками управления
+        # Кнопки управления (выбор датасета — общим фильтром по названию и таблицей)
         filter_layout = QHBoxLayout()
-        filter_label = QLabel("Выберите датасет:")
-        self.main.details_dataset_combo = QComboBox()
-        self.main.details_dataset_combo.setPlaceholderText("-- Выберите датасет --")
-        self.main.details_dataset_combo.currentIndexChanged.connect(self.main.on_details_dataset_selected)
-        filter_layout.addWidget(filter_label)
-        filter_layout.addWidget(self.main.details_dataset_combo)
-        
-        # Кнопки управления
         self.main.enable_btn = QPushButton("Включить обновление")
         self.main.enable_btn.setObjectName("primary")
         self.main.enable_btn.setIcon(self._icon('check'))
@@ -692,9 +709,8 @@ class UIPanels:
         schedule_layout.addWidget(settings_group)
         
         self.main.schedule_group.setLayout(schedule_layout)
-        layout.addWidget(self.main.schedule_group)
+        layout.addWidget(self.main.schedule_group, 1)
         
-        layout.addStretch()
         return tab
     
     def create_pbirs_reports_tab(self):
@@ -723,59 +739,49 @@ class UIPanels:
             rs_kpi_layout.addWidget(card, 1)
         layout.addLayout(rs_kpi_layout)
 
-        # Фильтр по папке (уже есть в левой панели) - здесь можно добавить поиск
-        filter_layout = QHBoxLayout()
-        filter_layout.setSpacing(8)
-        filter_label = QLabel("Фильтр по названию:")
-        self.main.pbirs_report_name_filter = QLineEdit()
-        self.main.pbirs_report_name_filter.setPlaceholderText("Поиск по названию отчёта (общий для всех вкладок)...")
-        # Подключаем фильтр
-        if hasattr(self.main, 'on_pbirs_name_filter_changed'):
-            self.main.pbirs_report_name_filter.textChanged.connect(self.main.on_pbirs_name_filter_changed)
-        filter_layout.addWidget(filter_label)
-        filter_layout.addWidget(self.main.pbirs_report_name_filter)
-        layout.addLayout(filter_layout)
+        # Фильтр по названию — единый, в общей строке над вкладками
         
-        # Строка над таблицей: счётчик «Показано N из M» и компактный вид
+        # Строка над таблицей: счётчик «Показано N из M»
         rs_count_layout = QHBoxLayout()
         rs_count_layout.setSpacing(8)
         self.main.pbirs_count_label = QLabel("Показано 0 из 0")
         self.main.pbirs_count_label.setObjectName("subtitle")
         rs_count_layout.addWidget(self.main.pbirs_count_label)
         rs_count_layout.addStretch()
-        self.main.pbirs_compact_btn = QPushButton("Компактный вид")
-        self.main.pbirs_compact_btn.setObjectName("secondary")
-        self.main.pbirs_compact_btn.setCheckable(True)
-        self.main.pbirs_compact_btn.setIcon(self._icon('compact'))
-        self.main.pbirs_compact_btn.setIconSize(QSize(16, 16))
-        self.main.pbirs_compact_btn.setCursor(Qt.PointingHandCursor)
-        self.main.pbirs_compact_btn.setToolTip("Скрыть номера строк и уменьшить высоту строк")
-        self.main.pbirs_compact_btn.toggled.connect(
-            lambda checked: self.main.set_compact_view(self.main.pbirs_reports_table, checked)
-        )
-        rs_count_layout.addWidget(self.main.pbirs_compact_btn)
         layout.addLayout(rs_count_layout)
 
         # Таблица отчетов
         self.main.pbirs_reports_table = QTableWidget()
         self.main.pbirs_reports_table.setColumnCount(10)
         self.main.pbirs_reports_table.setHorizontalHeaderLabels([
-            "", "Папка", "Название отчета", "Размер (МБ)", "Тип отчета", "Источники данных",
-            "Последний статус", "Последнее обновление", "Следующее обновление", "Ссылка"
+            "", "Папка", "Название", "Размер (МБ)", "Тип", "Источники",
+            "Статус", "Обновлено", "Следующее", "Ссылка"
         ])
         # Зебра и подсветка при наведении
         self.main.pbirs_reports_table.setAlternatingRowColors(True)
         self.main.pbirs_reports_table.setMouseTracking(True)
         self.main.pbirs_reports_table.viewport().setMouseTracking(True)
         self.main.pbirs_reports_table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
-        # Настройка ширины колонок (можно менять мышью, ширины сохраняются)
+        # Ширины колонок:
+        #   1 «Папка» и 2 «Название» — авто (растягиваются на свободное место);
+        #   3 «Размер (МБ)» — по ширине заголовка;
+        #   4 «Тип», 7 «Обновлено», 8 «Следующее» — по максимуму значений;
+        #   9 «Ссылка» — по слову «Открыть».
+        # Ширины статичных колонок пересчитывает _fit_pbirs_reports_columns().
         header = self.main.pbirs_reports_table.horizontalHeader()
         # Колонка 0 — отметка: без названия, шириной в чекбокс
         header.setSectionResizeMode(0, QHeaderView.Fixed)
         self.main.pbirs_reports_table.setColumnWidth(0, 32)
-        for _col in range(1, 10):
-            header.setSectionResizeMode(_col, QHeaderView.Interactive)
-        for _col, _w in ((1, 110), (2, 240), (3, 100), (4, 110), (5, 220), (6, 150), (7, 160), (8, 160), (9, 230)):
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.Fixed)
+        header.setSectionResizeMode(4, QHeaderView.Fixed)
+        header.setSectionResizeMode(5, QHeaderView.Interactive)
+        header.setSectionResizeMode(6, QHeaderView.Interactive)
+        header.setSectionResizeMode(7, QHeaderView.Fixed)
+        header.setSectionResizeMode(8, QHeaderView.Fixed)
+        header.setSectionResizeMode(9, QHeaderView.Fixed)
+        for _col, _w in ((3, 105), (4, 85), (5, 120), (6, 105), (7, 135), (8, 140), (9, 85)):
             self.main.pbirs_reports_table.setColumnWidth(_col, _w)
         header.setStretchLastSection(False)
         # «Пилюли» статусов в колонке «Последний статус»
@@ -799,6 +805,9 @@ class UIPanels:
         self.main.pbirs_reports_table.doubleClicked.connect(self.main.on_pbirs_report_double_clicked)
         self.main.pbirs_reports_table.itemChanged.connect(self.main.on_mark_changed)
         self.main.pbirs_reports_table.cellClicked.connect(self.main.on_table_cell_clicked)
+        self.main.pbirs_reports_table.itemSelectionChanged.connect(
+            self.main.on_pbirs_table_selection_changed
+        )
         # Подключаем сортировку по двойному клику на заголовок колонки
         self.main.pbirs_reports_table.horizontalHeader().sectionDoubleClicked.connect(
             lambda col: self.main.sort_pbirs_table('reports', col)
@@ -830,17 +839,8 @@ class UIPanels:
         tab = QWidget()
         layout = QVBoxLayout(tab)
         
-        # Панель фильтров
+        # Панель фильтров (название отчёта — общий фильтр в строке над вкладками)
         filter_layout = QHBoxLayout()
-        
-        # Фильтр по названию отчета
-        report_filter_label = QLabel("Название отчета:")
-        self.main.pbirs_sources_report_filter = QLineEdit()
-        self.main.pbirs_sources_report_filter.setPlaceholderText("Поиск по названию отчёта (общий для всех вкладок)...")
-        # Подключаем фильтрацию по мере ввода
-        self.main.pbirs_sources_report_filter.textChanged.connect(self.main.on_pbirs_sources_filter_changed)
-        filter_layout.addWidget(report_filter_label)
-        filter_layout.addWidget(self.main.pbirs_sources_report_filter)
         
         # Фильтр по источникам данных (ConnectionString)
         source_filter_label = QLabel("Источники:")
@@ -876,14 +876,12 @@ class UIPanels:
         filter_layout.addWidget(self.main.pbirs_sources_user_filter)
         
         # Настраиваем пропорциональное распределение ширины
-        filter_layout.setStretch(0, 1)  # Метка "Название отчета"
-        filter_layout.setStretch(1, 2)  # Поле ввода названия отчета
-        filter_layout.setStretch(2, 1)  # Метка "Источники"
-        filter_layout.setStretch(3, 2)  # Комбобокс ConnectionString
-        filter_layout.setStretch(4, 1)  # Метка "Тип"
-        filter_layout.setStretch(5, 2)  # Комбобокс Тип
-        filter_layout.setStretch(6, 1)  # Метка "Пользователь"
-        filter_layout.setStretch(7, 2)  # Комбобокс Пользователь
+        filter_layout.setStretch(0, 1)  # Метка "Источники"
+        filter_layout.setStretch(1, 2)  # Комбобокс ConnectionString
+        filter_layout.setStretch(2, 1)  # Метка "Тип"
+        filter_layout.setStretch(3, 2)  # Комбобокс Тип
+        filter_layout.setStretch(4, 1)  # Метка "Пользователь"
+        filter_layout.setStretch(5, 2)  # Комбобокс Пользователь
         
         layout.addLayout(filter_layout)
         
@@ -891,7 +889,7 @@ class UIPanels:
         self.main.pbirs_sources_table = QTableWidget()
         self.main.pbirs_sources_table.setColumnCount(7)
         self.main.pbirs_sources_table.setHorizontalHeaderLabels([
-            "Папка", "Название отчета", "Источник", "Тип", "Дата изменения", "Пользователь", "Следующее обновление"
+            "Папка", "Отчёт", "Источник", "Тип", "Изменён", "Пользователь", "Следующее"
         ])
         # Настройка ширины колонок
         header = self.main.pbirs_sources_table.horizontalHeader()
@@ -929,7 +927,7 @@ class UIPanels:
         # Горячие клавиши Ctrl+A (выделить все) / Ctrl+C (копировать в Excel)
         install_table_export(self.main.pbirs_sources_table)
         
-        layout.addWidget(self.main.pbirs_sources_table)
+        layout.addWidget(self.main.pbirs_sources_table, 1)
         
         return tab
     
@@ -937,6 +935,19 @@ class UIPanels:
         """Создает вкладку истории обновлений."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(8)
+
+        # Датасет, для которого показана история (выбор — на вкладке «Детали»
+        # или общим фильтром по названию)
+        header_layout = QHBoxLayout()
+        header_layout.setSpacing(8)
+        caption = QLabel("Датасет:")
+        self.main.history_dataset_label = QLabel("—")
+        self.main.history_dataset_label.setObjectName("subtitle")
+        header_layout.addWidget(caption)
+        header_layout.addWidget(self.main.history_dataset_label, 1)
+        layout.addLayout(header_layout)
         
         self.main.history_table = QTableWidget()
         self.main.history_table.setColumnCount(5)
@@ -944,11 +955,12 @@ class UIPanels:
             "Время начала", "Время окончания", "Статус", "Тип", "Длительность"
         ])
         self.main.history_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.main.history_table.setAlternatingRowColors(True)
         self.main.history_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.main.history_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         install_table_export(self.main.history_table)
         
-        layout.addWidget(self.main.history_table)
+        layout.addWidget(self.main.history_table, 1)
         return tab
     
     def create_logs_tab(self):
@@ -966,20 +978,10 @@ class UIPanels:
         """Создает вкладку детальной информации для отчетов PBIRS с таблицей расписаний."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(8)
 
-        # Верхняя панель выбора отчета
-        top_panel = QWidget()
-        top_layout = QHBoxLayout(top_panel)
-        report_label = QLabel("Выберите Отчет:")
-        self.main.pbirs_details_report_combo = QComboBox()
-        self.main.pbirs_details_report_combo.setPlaceholderText("-- Выберите отчет --")
-        self.main.pbirs_details_report_combo.currentIndexChanged.connect(
-            self.main.on_pbirs_details_report_selected
-        )
-        top_layout.addWidget(report_label)
-        top_layout.addWidget(self.main.pbirs_details_report_combo, 2)
-        top_layout.addStretch()
-        layout.addWidget(top_panel)
+        # Выбор отчёта — общим фильтром по названию и таблицей «Отчёты PBIRS»
 
         # Блок информации об отчете (две колонки)
         info_group = QGroupBox("Информация об Отчете")
@@ -1048,7 +1050,7 @@ class UIPanels:
         info_layout.setStretch(1, 0)  # Разделитель (фиксированная ширина)
         info_layout.setStretch(2, 1)  # Правая колонка
         info_group.setLayout(info_layout)
-        layout.addWidget(info_group, 4)
+        layout.addWidget(info_group, 0)
 
         # Блок расписаний обновления
         plans_group = QGroupBox("Расписания обновления (Cache Refresh Plans)")
@@ -1082,7 +1084,7 @@ class UIPanels:
         
         plans_layout.addWidget(self.main.pbirs_refresh_plans_table)
         plans_group.setLayout(plans_layout)
-        layout.addWidget(plans_group, 4)
+        layout.addWidget(plans_group, 1)
 
         # Информационное сообщение о создании/удалении расписания
         info_widget = QWidget()
@@ -1091,7 +1093,7 @@ class UIPanels:
         info_label.setStyleSheet("color: #888; font-style: italic;")
         info_layout.addWidget(info_label)
         info_layout.addStretch()
-        layout.addWidget(info_widget, 1)
+        layout.addWidget(info_widget, 0)
 
         return tab
 

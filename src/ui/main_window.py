@@ -14,7 +14,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QUrl
 from src.ui.widgets.components import PILL_ROLE, make_strip_icon, ToastNotification
-from PyQt5.QtGui import QBrush, QDesktopServices
+from PyQt5.QtGui import QBrush, QDesktopServices, QFontMetrics
 
 from src.ui.ui_components import UIComponents
 from src.ui.theme_colors import ThemeColors, apply_theme_to_app, get_active_theme
@@ -57,6 +57,7 @@ class PowerBIMonitorUI(QMainWindow):
         self.data_provider = None
         self.current_workspace = None
         self.current_dataset = None
+        self.current_pbirs_report = None
         self.workspaces = []
         self.datasets = []
         self.auto_refresh_enabled = False  # Флаг автообновления
@@ -152,6 +153,7 @@ class PowerBIMonitorUI(QMainWindow):
         self.datasets = []
         self.current_workspace = None
         self.current_dataset = None
+        self.current_pbirs_report = None
         
         # Сбрасываем UI в состояние "не подключено"
         self.update_ui_for_disconnected_state()
@@ -169,6 +171,12 @@ class PowerBIMonitorUI(QMainWindow):
         
         # Обновляем текущий режим
         self.current_mode = target_mode
+
+        # Сбрасываем общий фильтр по названию: в новом режиме другие имена
+        self.set_name_filter_text('')
+
+        # Подсвечиваем выбранную кнопку режима
+        self.update_mode_badge()
         
         # Обновляем заголовок группы
         self._update_workspace_group_title()
@@ -218,7 +226,7 @@ class PowerBIMonitorUI(QMainWindow):
         center_panel = self.ui_components.create_center_panel()
         horizontal_splitter.addWidget(center_panel)
         
-        horizontal_splitter.setSizes([270, 1090])
+        horizontal_splitter.setSizes([300, 1066])
         horizontal_splitter.setStretchFactor(0, 0)
         horizontal_splitter.setStretchFactor(1, 1)
         vertical_splitter.addWidget(horizontal_splitter)
@@ -247,8 +255,9 @@ class PowerBIMonitorUI(QMainWindow):
         
         # Обновляем видимость вкладок в соответствии с текущим режимом
         self.update_tabs_visibility()
-        # Восстанавливаем ширины колонок и обновляем бейдж режима
-        self.restore_column_widths()
+        # Ширины колонок восстанавливаем после показа окна (нужна реальная ширина)
+        QTimer.singleShot(0, self.restore_column_widths)
+        # Подсвечиваем выбранную кнопку режима
         self.update_mode_badge()
 
     # ========== Настройки ==========
@@ -417,6 +426,7 @@ class PowerBIMonitorUI(QMainWindow):
         
         if not reports:
             self._updating_tables = False
+            self._fit_pbirs_reports_columns()
             self.update_pbirs_stats([])
             self._update_pbirs_counts(0)
             if hasattr(self, 'pbirs_reports_stack'):
@@ -536,8 +546,9 @@ class PowerBIMonitorUI(QMainWindow):
                 report_url = self.get_report_url(report) or ''
             except Exception:
                 report_url = ''
-            url_item = QTableWidgetItem(report_url)
+            url_item = QTableWidgetItem("Открыть" if report_url else "")
             if report_url:
+                url_item.setData(Qt.UserRole, report_url)
                 url_item.setToolTip(report_url)
                 url_item.setForeground(QBrush(ThemeColors.get_link_color(self.current_theme)))
                 font = url_item.font()
@@ -564,6 +575,7 @@ class PowerBIMonitorUI(QMainWindow):
                     ))
         
         self._updating_tables = False
+        self._fit_pbirs_reports_columns()
         self._update_pbirs_counts(len(filtered_reports))
         if hasattr(self, 'pbirs_reports_stack'):
             self.pbirs_reports_stack.setCurrentIndex(1 if filtered_reports else 0)
@@ -579,6 +591,48 @@ class PowerBIMonitorUI(QMainWindow):
             except Exception:
                 pass
     
+    def _fit_pbirs_reports_columns(self):
+        """
+        Подгоняет ширины колонок таблицы отчётов PBIRS.
+
+        Колонка «Размер (МБ)» — по ширине заголовка.
+        «Тип», «Обновлено», «Следующее» — по максимуму из заголовка и значений.
+        «Ссылка» — по слову «Открыть».
+        «Папка» и «Название» растягиваются (режим Stretch в ui_panels).
+        """
+        table = getattr(self, 'pbirs_reports_table', None)
+        if table is None:
+            return
+        try:
+            from PyQt5.QtWidgets import QHeaderView
+            header = table.horizontalHeader()
+            fm = QFontMetrics(table.font())
+            pad = 36  # отступы ячеек и заголовка + запас
+
+            header_text = table.horizontalHeaderItem
+            header_w = lambda col: fm.horizontalAdvance(
+                header_text(col).text() if header_text(col) else "")
+
+            def values_width(col: int) -> int:
+                width = fm.horizontalAdvance(
+                    header_text(col).text() if header_text(col) else "")
+                for row in range(table.rowCount()):
+                    item = table.item(row, col)
+                    if item is not None and item.text():
+                        width = max(width, fm.horizontalAdvance(item.text()))
+                return width + pad
+
+            # «Размер (МБ)» — только по заголовку
+            table.setColumnWidth(3, header_w(3) + pad + 4)
+            # «Тип», «Обновлено», «Следующее» — максимум из заголовка и значений
+            for col in (4, 7, 8):
+                table.setColumnWidth(col, values_width(col))
+            # «Ссылка» — по слову «Открыть» (и заголовку, если он шире)
+            link_w = max(fm.horizontalAdvance("Открыть"), header_w(9)) + pad
+            table.setColumnWidth(9, link_w)
+        except Exception as e:
+            logger.error("Не удалось подогнать колонки отчётов PBIRS: %s", e)
+
     def update_pbirs_sources_table(self, sources_data, report_filter=None, source_filter=None, kind_filter=None, user_filter=None):
         """
         Заполняет таблицу источников данных PBIRS.
@@ -1073,15 +1127,16 @@ class PowerBIMonitorUI(QMainWindow):
             return None
         return item.data(Qt.UserRole)
     
-    def download_pbirs_report(self):
-        """Скачивание выбранного отчёта PBIRS."""
+    def download_pbirs_report(self, as_pbit=False):
+        """Скачивание выбранного отчёта PBIRS (или шаблона .pbit)."""
         report = self._get_current_pbirs_report()
         if not report:
             self.log_message("Не выбран отчёт PBIRS")
             return
         report_type = report.get('ReportType', 'PowerBIReports')
         self.pbirs_operations.download_pbirs_report(
-            report.get('Id', ''), report.get('Name', 'Без имени'), report_type
+            report.get('Id', ''), report.get('Name', 'Без имени'),
+            report_type, as_pbit=bool(as_pbit),
         )
     
     def delete_pbirs_report(self):
@@ -1227,18 +1282,75 @@ class PowerBIMonitorUI(QMainWindow):
             self.log_message("Не удалось построить ссылку на отчёт")
 
     def on_table_cell_clicked(self, row, col):
-        """Клик по ячейке таблицы: клик по столбцу «Ссылка» открывает ссылку."""
+        """Клик по ячейке таблицы: «Ссылка» открывает URL, другая ячейка
+        выбирает датасет или отчёт для вкладки «Детали»."""
         sender = self.sender()
-        if sender is getattr(self, 'dataset_table', None) and col == 8:
-            item = sender.item(row, col)
-            url = item.text().strip() if item else ''
-        elif sender is getattr(self, 'pbirs_reports_table', None) and col == 9:
-            item = sender.item(row, col)
-            url = item.text().strip() if item else ''
-        else:
+        if sender is getattr(self, 'dataset_table', None):
+            if col == 8:
+                item = sender.item(row, col)
+                url = ''
+                if item is not None:
+                    url = str(item.data(Qt.UserRole) or item.text() or '').strip()
+                if url:
+                    self.open_url(url)
+            else:
+                self._select_dataset_row(row)
             return
-        if url:
-            self.open_url(url)
+        if sender is getattr(self, 'pbirs_reports_table', None):
+            if col == 9:
+                item = sender.item(row, col)
+                url = ''
+                if item is not None:
+                    url = str(item.data(Qt.UserRole) or item.text() or '').strip()
+                if url:
+                    self.open_url(url)
+            else:
+                item = sender.item(row, 2)
+                report = item.data(Qt.UserRole) if item is not None else None
+                if report:
+                    self.current_pbirs_report = report
+                    self.ui_operations.show_pbirs_details_for_report(report)
+            return
+
+    def _select_dataset_row(self, row):
+        """Делает датасет из строки таблицы текущим для вкладки «Детали»."""
+        table = getattr(self, 'dataset_table', None)
+        if table is None or row < 0:
+            return
+        id_item = table.item(row, 3)
+        dataset_id = id_item.text() if id_item is not None else ''
+        dataset = None
+        for ds in self.datasets or []:
+            if str(ds.get('id', '')) == dataset_id:
+                dataset = ds
+                break
+        if dataset is None:
+            return
+        self.current_dataset = dataset
+        self.current_workspace = (
+            dataset.get('workspaceId')
+            or dataset.get('workspace_id')
+            or dataset.get('workspace')
+            or self.current_workspace
+        )
+        self.update_dataset_details(dataset)
+
+    def on_dataset_table_selection_changed(self):
+        """Синхронизирует выбранный датасет с вкладкой «Детали»."""
+        table = getattr(self, 'dataset_table', None)
+        if table is not None and table.currentRow() >= 0:
+            self._select_dataset_row(table.currentRow())
+
+    def on_pbirs_table_selection_changed(self):
+        """Синхронизирует выбранный отчёт с вкладкой «Детали PBIRS»."""
+        table = getattr(self, 'pbirs_reports_table', None)
+        if table is None or table.currentRow() < 0:
+            return
+        item = table.item(table.currentRow(), 2)
+        report = item.data(Qt.UserRole) if item is not None else None
+        if report:
+            self.current_pbirs_report = report
+            self.ui_operations.show_pbirs_details_for_report(report)
 
     # ========== Пакетные действия / скачивание PBIRS ==========
 
@@ -1248,33 +1360,49 @@ class PowerBIMonitorUI(QMainWindow):
     def set_pbirs_reports_enabled_batch(self, reports, enabled):
         return self.pbirs_operations.set_reports_enabled_batch(reports, enabled)
 
-    def download_pbirs_reports_batch(self, reports):
-        return self.pbirs_operations.download_reports_batch(reports)
+    def download_pbirs_reports_batch(self, reports, as_pbit=False):
+        return self.pbirs_operations.download_reports_batch(
+            reports, as_pbit=bool(as_pbit)
+        )
 
-    def download_cloud_reports_batch(self, datasets):
-        """Скачивает .pbix для отчётов облака, связанных с датасетами."""
-        return self.pbirs_operations.download_cloud_reports_batch(datasets)
+    def download_cloud_reports_batch(self, datasets, as_pbit=False):
+        """Скачивает .pbix (или шаблон .pbit) для отчётов облака."""
+        return self.pbirs_operations.download_cloud_reports_batch(
+            datasets, as_pbit=bool(as_pbit)
+        )
 
-    def sync_report_name_filter(self, text, source=None):
-        """Синхронизирует общий фильтр по названию отчёта на всех вкладках PBIRS."""
-        text = text or ''
-        self._shared_report_filter = text
-        for name in ('pbirs_report_name_filter', 'pbirs_sources_report_filter',
-                     'pbirs_details_name_filter'):
-            edit = getattr(self, name, None)
-            if edit is None or edit is source:
-                continue
-            if edit.text() != text:
-                edit.blockSignals(True)
-                edit.setText(text)
-                edit.blockSignals(False)
+    def get_name_filter(self):
+        """Текст единого фильтра по названию (облако и сервер)."""
+        combo = getattr(self, 'name_filter_combo', None)
+        if combo is not None:
+            return combo.filter_text()
+        return (getattr(self, '_shared_report_filter', '') or '').strip()
 
     def get_shared_report_name_filter(self):
-        """Возвращает текст общего фильтра по названию отчёта (без пробелов по краям)."""
-        field = getattr(self, 'pbirs_report_name_filter', None)
-        if field is not None:
-            return field.text().strip()
-        return (getattr(self, '_shared_report_filter', '') or '').strip()
+        """Текст общего фильтра по названию (совместимость)."""
+        return self.get_name_filter()
+
+    def set_name_filter_text(self, text):
+        """Устанавливает текст единого фильтра без вызова обработчиков."""
+        self._shared_report_filter = text or ''
+        combo = getattr(self, 'name_filter_combo', None)
+        if combo is not None:
+            combo.set_filter_text(text or '')
+
+    def on_name_filter_changed(self, text=None):
+        """Обработчик изменения единого фильтра по названию."""
+        self._shared_report_filter = (text or '').strip()
+        self.apply_filters()
+
+    def sync_report_name_filter(self, text, source=None):
+        """Синхронизирует общий фильтр по названию (совместимость)."""
+        self.set_name_filter_text(text)
+
+    def update_name_filter_items(self, names):
+        """Обновляет варианты автоподстановки единого фильтра."""
+        combo = getattr(self, 'name_filter_combo', None)
+        if combo is not None:
+            combo.update_names(names)
 
     def edit_pbirs_schedule(self):
         return self.ui_operations.edit_pbirs_schedule()
@@ -1330,53 +1458,57 @@ class PowerBIMonitorUI(QMainWindow):
         
         dialog.exec()
     
-    def on_details_dataset_selected(self, index):
-        """Обработчик выбора датасета в комбобоксе на вкладке детали."""
-        if index < 0:
-            return
-        # Получаем выбранный датасет из комбобокса
-        dataset = self.details_dataset_combo.itemData(index)
-        if dataset:
-            self.current_dataset = dataset
-            # Пытаемся получить workspace из различных возможных ключей
-            self.current_workspace = (
-                dataset.get('workspaceId') or
-                dataset.get('workspace_id') or
-                dataset.get('workspace')
-            )
-            self.update_dataset_details(dataset)
-    
     def update_details_dataset_combo(self, datasets):
-        """Обновляет комбобокс выбора датасета на вкладке детали."""
-        if not hasattr(self, 'details_dataset_combo'):
+        """Синхронизирует вкладку «Детали» со списком датасетов.
+
+        Комбобокса выбора больше нет. Список уже отфильтрован общим
+        фильтром по названию: показывается текущий датасет, если он прошёл
+        фильтр, иначе первый подходящий. Если список пуст — поля очищаются.
+        """
+        datasets = list(datasets or [])
+        current_id = self.current_dataset.get('id') if isinstance(self.current_dataset, dict) else None
+        chosen = None
+        same = False
+        for ds in datasets:
+            if current_id and ds.get('id') == current_id:
+                chosen = ds
+                same = True
+                break
+        if chosen is None and datasets:
+            chosen = datasets[0]
+        if chosen is None:
+            self.clear_dataset_details()
             return
-        combo = self.details_dataset_combo
-        
-        # Запоминаем текущий выбранный датасет (если есть)
-        current_dataset_id = None
-        if self.current_dataset:
-            current_dataset_id = self.current_dataset.get('id')
-        
-        combo.clear()
-        found_index = -1
-        for idx, ds in enumerate(datasets):
-            name = ds.get('name', 'Без имени')
-            combo.addItem(name, ds)
-            # Если это текущий датасет, запоминаем индекс
-            if current_dataset_id and ds.get('id') == current_dataset_id:
-                found_index = idx
-                # Обновляем current_dataset на актуальный объект
-                self.current_dataset = ds
-        
-        # Добавляем пустой элемент placeholder
-        if combo.count() == 0:
-            combo.addItem("-- Нет датасетов --", None)
-        # Устанавливаем выбранный элемент, если нашли
-        elif found_index >= 0:
-            combo.setCurrentIndex(found_index)
-        # Иначе сбрасываем выбор
-        else:
-            combo.setCurrentIndex(-1)
+        self.current_dataset = chosen
+        self.current_workspace = (
+            chosen.get('workspaceId')
+            or chosen.get('workspace_id')
+            or chosen.get('workspace')
+            or self.current_workspace
+        )
+        if not same:
+            self.update_dataset_details(chosen)
+
+    def clear_dataset_details(self):
+        """Очищает поля деталей и историю, когда нет подходящего датасета."""
+        self.current_dataset = None
+        for name in ('detail_name', 'detail_id', 'detail_workspace',
+                     'detail_refresh_status', 'detail_last_refresh',
+                     'detail_next_refresh', 'detail_schedule',
+                     'detail_auto_refresh', 'detail_last_refresh_details'):
+            label = getattr(self, name, None)
+            if label is not None:
+                label.setText('-')
+        for btn_name in ('enable_btn', 'disable_btn', 'manual_refresh_btn'):
+            btn = getattr(self, btn_name, None)
+            if btn is not None:
+                btn.setEnabled(False)
+        table = getattr(self, 'history_table', None)
+        if table is not None:
+            table.setRowCount(0)
+        label = getattr(self, 'history_dataset_label', None)
+        if label is not None:
+            label.setText('—')
     
     def on_dataset_double_clicked(self, item):
         """Обработчик двойного клика по датасета."""
@@ -1412,11 +1544,9 @@ class PowerBIMonitorUI(QMainWindow):
         if hasattr(self, 'monitor_group'):
             interval_sec = self.get_monitor_interval() // 1000
             if getattr(self, 'auto_refresh_enabled', False):
-                self.monitor_group.setTitle(f"Мониторинг активен (периодичность опроса {interval_sec} сек)")
-                self.monitor_group.setStyleSheet("QGroupBox { color: green; font-weight: bold; }")
+                self.monitor_group.setTitle("Мониторинг активен")
             else:
-                self.monitor_group.setTitle(f"Мониторинг не активен (периодичность опроса {interval_sec} сек)")
-                self.monitor_group.setStyleSheet("QGroupBox { color: black; font-weight: normal; }")
+                self.monitor_group.setTitle("Мониторинг не активен")
 
         # Если мониторинг активен — перезапускаем таймер с новым интервалом
         if getattr(self, 'auto_refresh_enabled', False) and hasattr(self, 'update_timer'):
@@ -1621,20 +1751,23 @@ class PowerBIMonitorUI(QMainWindow):
     # ========== Новые элементы UI: KPI, бейдж режима, логи, уведомления ==========
 
     def update_mode_badge(self):
-        """Обновляет цветной бейдж режима «Облако» / «Сервер» в шапке."""
-        badge = getattr(self, 'mode_badge', None)
-        if badge is None:
-            return
-        if not getattr(self, '_connected', False):
-            text, mode = "Не подключено", "off"
-        elif self.current_mode == 'server':
-            text, mode = "Сервер", "server"
-        else:
-            text, mode = "Облако", "cloud"
-        badge.setText(text)
-        badge.setProperty("mode", mode)
-        badge.style().unpolish(badge)
-        badge.style().polish(badge)
+        """Подсвечивает кнопку выбранного режима: «Облако» или «Сервер»."""
+        mode = self.current_mode
+        pairs = (
+            (getattr(self, 'connect_cloud_btn', None), mode == 'service'),
+            (getattr(self, 'connect_server_btn', None), mode == 'server'),
+        )
+        for btn, active in pairs:
+            if btn is None:
+                continue
+            btn.blockSignals(True)
+            btn.setCheckable(True)
+            btn.setChecked(active)
+            btn.setObjectName('primary' if active else 'secondary')
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+            btn.update()
+            btn.blockSignals(False)
 
     def on_kpi_clicked(self, key):
         """Клик по KPI-карточке включает соответствующий фильтр."""
@@ -1685,14 +1818,7 @@ class PowerBIMonitorUI(QMainWindow):
                     cb.blockSignals(True)
                     cb.setChecked(False)
                     cb.blockSignals(False)
-            for edit in (getattr(self, 'dataset_name_filter', None),
-                         getattr(self, 'pbirs_report_name_filter', None)):
-                if edit is not None:
-                    edit.blockSignals(True)
-                    edit.clear()
-                    edit.blockSignals(False)
-            if hasattr(self, 'sync_report_name_filter'):
-                self.sync_report_name_filter('')
+            self.set_name_filter_text('')
             self.apply_filters()
             return
 
@@ -1816,10 +1942,22 @@ class PowerBIMonitorUI(QMainWindow):
             if table is None or not isinstance(widths, list):
                 continue
             header = table.horizontalHeader()
-            for col, w in enumerate(widths[:table.columnCount()]):
+            cols = list(range(min(len(widths), table.columnCount())))
+            stretch_cols = [c for c in cols if not table.isColumnHidden(c)
+                            and header.sectionResizeMode(c) == QHeaderView.Stretch]
+            saved_sum = sum(widths[c] for c in cols
+                            if c > 0 and isinstance(widths[c], int) and widths[c] > 0)
+            viewport_w = table.viewport().width()
+            # Старые сохранённые ширины не должны ломать растяжение колонок:
+            # если они не помещаются в окно, остаются новые ширины по умолчанию
+            if viewport_w > 100 and saved_sum > viewport_w - 160 * max(1, len(stretch_cols)):
+                continue
+            for col in cols:
+                w = widths[col]
                 if col == 0 or not isinstance(w, int) or w <= 0:
                     continue
-                if header.sectionResizeMode(col) == QHeaderView.Fixed:
+                if header.sectionResizeMode(col) in (QHeaderView.Fixed,
+                                                     QHeaderView.Stretch):
                     continue
                 header.setSectionResizeMode(col, QHeaderView.Interactive)
                 table.setColumnWidth(col, w)

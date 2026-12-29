@@ -351,8 +351,9 @@ class DataLoadingMethods(BaseOperations):
                 url = self.main_window.get_dataset_url(ds) or ''
             except Exception:
                 url = ''
-            url_item = QTableWidgetItem(url)
+            url_item = QTableWidgetItem("Открыть" if url else "")
             if url:
+                url_item.setData(_Qt.UserRole, url)
                 url_item.setToolTip(url)
                 url_item.setForeground(QBrush(ThemeColors.get_link_color(self.main_window.current_theme)))
                 font = url_item.font()
@@ -450,7 +451,13 @@ class DataLoadingMethods(BaseOperations):
             return
         table.setRowCount(0)
         if not dataset:
+            label = getattr(self.main_window, 'history_dataset_label', None)
+            if label is not None:
+                label.setText('—')
             return
+        label = getattr(self.main_window, 'history_dataset_label', None)
+        if label is not None:
+            label.setText(str(dataset.get('name', 'Без имени')))
         history = []
         try:
             integration = getattr(self.main_window, 'integration', None)

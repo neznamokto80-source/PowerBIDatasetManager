@@ -91,8 +91,38 @@ class SettingsDialog(QDialog):
         monitor_form.addRow("Периодичность опроса:", self._interval_combo)
         layout.addWidget(monitor_group)
 
+        pbit_group = QGroupBox("Конвертация PBIX → PBIT (pbi-tools)")
+        pbit_layout = QVBoxLayout(pbit_group)
+        pbit_row = QHBoxLayout()
+        pbit_row.addWidget(QLabel("pbi-tools.exe:"))
+        self._pbi_tools_path_edit = QLineEdit()
+        self._pbi_tools_path_edit.setPlaceholderText(
+            "Путь к pbi-tools.exe (если пусто — поиск в PATH)"
+        )
+        pbit_row.addWidget(self._pbi_tools_path_edit, 1)
+        pbit_browse_btn = QPushButton("Обзор…")
+        pbit_browse_btn.clicked.connect(self._browse_pbi_tools_path)
+        pbit_row.addWidget(pbit_browse_btn)
+        pbit_layout.addLayout(pbit_row)
+        pbit_hint = QLabel(
+            "Нужны pbi-tools (Desktop Edition) и Power BI Desktop. "
+            "Шаблон .pbit не содержит данных; при открытии Desktop попросит "
+            "параметры и выполнит обновление."
+        )
+        pbit_hint.setWordWrap(True)
+        pbit_layout.addWidget(pbit_hint)
+        layout.addWidget(pbit_group)
+
         layout.addStretch()
         return tab
+
+    def _browse_pbi_tools_path(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Файл pbi-tools", "",
+            "pbi-tools (pbi-tools.exe pbi-tools.core.exe);;Все файлы (*)"
+        )
+        if file_path:
+            self._pbi_tools_path_edit.setText(file_path)
 
     def _browse_raw_logs_path(self):
         directory = QFileDialog.getExistingDirectory(self, "Каталог для сырых логов")
@@ -376,6 +406,8 @@ class SettingsDialog(QDialog):
                 self._theme_combo.setCurrentIndex(idx)
         self._raw_logs_cb.setChecked(bool(data.get('raw_logs_enabled')))
         self._raw_logs_path_edit.setText(data.get('raw_logs_path') or 'debug')
+        if hasattr(self, '_pbi_tools_path_edit'):
+            self._pbi_tools_path_edit.setText(data.get('pbi_tools_path') or '')
 
         interval = data.get('monitor_interval_sec', 30)
         idx = self._interval_combo.findData(interval)
@@ -423,6 +455,8 @@ class SettingsDialog(QDialog):
             'theme': self._theme_combo.currentText(),
             'raw_logs_enabled': self._raw_logs_cb.isChecked(),
             'raw_logs_path': self._raw_logs_path_edit.text().strip() or 'debug',
+            'pbi_tools_path': (self._pbi_tools_path_edit.text().strip()
+                               if hasattr(self, '_pbi_tools_path_edit') else ''),
             'monitor_interval_sec': self._interval_combo.currentData(),
             'telegram': {
                 'enabled': self._tg_enabled.isChecked(),
@@ -468,6 +502,8 @@ class SettingsDialog(QDialog):
         self.settings.set('theme', data['theme'])
         self.settings.set('raw_logs_enabled', data['raw_logs_enabled'])
         self.settings.set('raw_logs_path', data['raw_logs_path'])
+        if 'pbi_tools_path' in data:
+            self.settings.set('pbi_tools_path', data['pbi_tools_path'])
         self.settings.set('monitor_interval_sec', data['monitor_interval_sec'])
         self.settings.update_section('telegram', data['telegram'])
         self.settings.update_section('email', data['email'])

@@ -34,6 +34,7 @@ _SVG_PATHS = {
     'play': '<path d="M7 4l12 8-12 8z"/>',
     'stop': '<rect x="6" y="6" width="12" height="12" rx="2"/>',
     'trash': '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/>',
+    'chevron_down': '<path d="M6 9l6 6 6-6"/>',
 }
 
 _cache = {}

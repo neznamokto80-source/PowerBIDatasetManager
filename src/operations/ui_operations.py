@@ -256,6 +256,11 @@ class UIOperations:
         """Обработчик изменения фильтров на вкладке источников данных PBIRS."""
         if self.main_window.current_mode != 'server':
             return
+        # Все фильтры (единый по названию, папка, флажки, источник, тип,
+        # пользователь) применяются одним проходом ко всем PBIRS-вкладкам
+        if hasattr(self.main_window, 'apply_filters'):
+            self.main_window.apply_filters()
+            return
         
         # Общий фильтр по названию отчёта синхронизируем со всеми вкладками
         field = getattr(self.main_window, 'pbirs_sources_report_filter', None)
@@ -649,6 +654,19 @@ class UIOperations:
                     self.main_window.download_cloud_reports_batch(dss)
             )
             menu.addAction(cloud_download_action)
+            pbit_label = "Скачать шаблон .pbit из облака"
+            if len(selected_datasets) > 1:
+                pbit_label += f" ({len(selected_datasets)})"
+            cloud_pbit_action = QAction(pbit_label, self.main_window)
+            cloud_pbit_action.setToolTip(
+                "PBIX экспортируется из облака и конвертируется в шаблон "
+                "без данных через pbi-tools"
+            )
+            cloud_pbit_action.triggered.connect(
+                lambda checked=False, dss=selected_datasets:
+                    self.main_window.download_cloud_reports_batch(dss, as_pbit=True)
+            )
+            menu.addAction(cloud_pbit_action)
 
         # Пункты экспорта в Excel (только для таблицы датасетов, не для дерева)
         if sender == self.main_window.dataset_table:
@@ -659,59 +677,34 @@ class UIOperations:
     # ========== Методы справки ==========
     
     def show_help(self):
-        """Показывает диалог справки с подробным описанием."""
-        from src.utils.help_text import get_help_text
-        help_text = get_help_text()
-
-        dialog = QDialog(self.main_window)
-        dialog.setWindowTitle("Справка - Power BI Dataset Monitor & Manager")
-        dialog.setMinimumSize(700, 600)
-
-        layout = QVBoxLayout(dialog)
-
-        text_edit = QTextEdit()
-        text_edit.setReadOnly(True)
-        text_edit.setHtml(help_text)
-        text_edit.setStyleSheet("QTextEdit { font-family: 'Segoe UI', 'Arial'; font-size: 10pt; }")
-
-        layout.addWidget(text_edit)
-
-        close_btn = QPushButton("Закрыть")
-        close_btn.clicked.connect(dialog.accept)
-        layout.addWidget(close_btn, alignment=Qt.AlignCenter)
-
+        """Показывает диалог справки: руководство, документы проекта, разработчик."""
+        from src.ui.help_dialog import HelpDialog
+        dialog = HelpDialog(
+            self.main_window,
+            theme_name=getattr(self.main_window, 'current_theme', ''),
+        )
         dialog.exec()
     
     # ========== Методы для вкладки "Детали PBIRS" ==========
     
-    def on_pbirs_details_report_selected(self):
-        """Обработчик выбора отчета в выпадающем списке на вкладке Детали PBIRS."""
-        combo = self.main_window.pbirs_details_report_combo
-        index = combo.currentIndex()
-        
-        if index <= 0:  # Первый элемент "-- Выберите отчет --" или нет выбора
-            # Очищаем поля информации
+    def show_pbirs_details_for_report(self, report_data):
+        """Показывает детали отчёта PBIRS на вкладке «Детали PBIRS»."""
+        if not report_data:
             self._clear_pbirs_details_fields()
-            # Отключаем кнопки управления
             self._set_pbirs_buttons_enabled(False)
-            # Очищаем таблицу расписаний
             if hasattr(self.main_window, 'pbirs_refresh_plans_table'):
                 self.main_window.pbirs_refresh_plans_table.setRowCount(0)
             return
-        
-        # Получаем данные отчета из userData комбобокса
-        report_data = combo.itemData(index)
-        if not report_data:
-            self.main_window.log_message("Ошибка: данные отчета не найдены")
-            return
-        
-        # Обновляем поля информации об отчете
-        self._update_pbirs_details_fields(report_data)
-        # Включаем кнопки управления
-        self._set_pbirs_buttons_enabled(True)
-        # Заполняем таблицу расписаний
-        self.populate_pbirs_refresh_plans_table(report_data)
-        self.main_window.log_message(f"Выбран отчет: {report_data.get('Name', 'Без имени')}")
+        try:
+            self._update_pbirs_details_fields(report_data)
+            self._set_pbirs_buttons_enabled(True)
+            self.populate_pbirs_refresh_plans_table(report_data)
+        except Exception as e:
+            self.main_window.log_message(f"Ошибка показа деталей PBIRS: {e}")
+
+    def on_pbirs_details_report_selected(self):
+        """Совместимость: показывает детали текущего выбранного отчёта PBIRS."""
+        self.show_pbirs_details_for_report(self._get_details_selected_report())
 
     def populate_pbirs_refresh_plans_table(self, report_data):
         """
@@ -908,14 +901,15 @@ class UIOperations:
             self.main_window.pbirs_manual_refresh_btn.setEnabled(enabled)
     
     def _get_details_selected_report(self):
-        """Возвращает отчёт, выбранный на вкладке «Детали PBIRS»."""
-        combo = getattr(self.main_window, 'pbirs_details_report_combo', None)
-        if combo is None:
-            return None
-        idx = combo.currentIndex()
-        if idx <= 0:
-            return None
-        return combo.itemData(idx)
+        """Возвращает отчёт для вкладки «Детали PBIRS».
+
+        Это текущий выбранный отчёт (из таблицы или общего фильтра).
+        """
+        report = getattr(self.main_window, 'current_pbirs_report', None)
+        if isinstance(report, dict):
+            return report
+        getter = getattr(self.main_window, '_get_current_pbirs_report', None)
+        return getter() if callable(getter) else None
 
     def enable_pbirs_refresh(self):
         """Включение расписаний для выбранного на вкладке «Детали PBIRS» отчёта."""
@@ -994,18 +988,11 @@ class UIOperations:
     
     def save_pbirs_schedule(self):
         """Создание расписания для выбранного отчета PBIRS через диалог."""
-        # Получаем данные выбранного отчёта из комбобокса
-        combo = self.main_window.pbirs_details_report_combo
-        index = combo.currentIndex()
-        
-        if index <= 0:
+        # Берём текущий выбранный отчёт (таблица или общий фильтр)
+        report_data = self._get_details_selected_report()
+        if not report_data:
             self.main_window.log_message("✗ Не выбран отчёт для создания расписания")
             QMessageBox.warning(self.main_window, "Создание расписания", "Сначала выберите отчёт.")
-            return
-        
-        report_data = combo.itemData(index)
-        if not report_data:
-            self.main_window.log_message("✗ Данные отчёта не найдены")
             return
         
         report_id = report_data.get('Id')
@@ -1503,9 +1490,22 @@ class UIOperations:
 
         # Пункт "Скачать отчет"
         download_action = QAction("Скачать отчет", self.main_window)
-        download_action.triggered.connect(self.main_window.download_pbirs_report)
+        download_action.triggered.connect(
+            lambda checked=False: self.main_window.download_pbirs_report(False)
+        )
         download_action.setEnabled(has_selected_report)
         menu.addAction(download_action)
+
+        # Шаблон .pbit для выбранного отчёта (через pbi-tools)
+        download_pbit_action = QAction("Скачать шаблон .pbit", self.main_window)
+        download_pbit_action.setToolTip(
+            "Скачать отчёт и сохранить шаблон .pbit без данных (pbi-tools)"
+        )
+        download_pbit_action.triggered.connect(
+            lambda checked=False: self.main_window.download_pbirs_report(True)
+        )
+        download_pbit_action.setEnabled(has_selected_report)
+        menu.addAction(download_pbit_action)
 
         # Пакетное скачивание отмеченных (или выделенных)
         if target_reports:
@@ -1513,9 +1513,17 @@ class UIOperations:
                 f"Скачать отмеченные ({len(target_reports)})", self.main_window
             )
             download_marked_action.triggered.connect(
-                lambda: self.main_window.download_pbirs_reports_batch(target_reports)
+                lambda checked=False: self.main_window.download_pbirs_reports_batch(target_reports)
             )
             menu.addAction(download_marked_action)
+            download_marked_pbit_action = QAction(
+                f"Скачать отмеченные как .pbit ({len(target_reports)})", self.main_window
+            )
+            download_marked_pbit_action.triggered.connect(
+                lambda checked=False: self.main_window.download_pbirs_reports_batch(
+                    target_reports, as_pbit=True)
+            )
+            menu.addAction(download_marked_pbit_action)
         
         # Пункт "Удалить отчет"
         delete_action = QAction("Удалить отчет", self.main_window)
