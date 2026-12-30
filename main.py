@@ -90,6 +90,7 @@ if not ensure_dependencies():
 
 # Теперь можно импортировать PyQt5 и остальные модули
 from PyQt5.QtWidgets import QApplication
+from PyQt5.QtGui import QIcon
 from src.ui.main_window import PowerBIMonitorUI
 from src.ui.theme_colors import apply_theme_to_app
 from src.ui.themes import DEFAULT_THEME_NAME
@@ -98,6 +99,9 @@ from src.ui.themes import DEFAULT_THEME_NAME
 def main():
     """Точка входа в приложение."""
     app = QApplication(sys.argv)
+    icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'PowerBI_Doc_Gen.ico')
+    if os.path.isfile(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
     # Применяем тему по умолчанию (Catppuccin) до создания окна
     apply_theme_to_app(DEFAULT_THEME_NAME)
     window = PowerBIMonitorUI()

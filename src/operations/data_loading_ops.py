@@ -123,6 +123,11 @@ class DataLoadingMethods(BaseOperations):
                     self.main_window.log_message("✓ Данные обновлены")
                     self.main_window.show_toast(f"Обновлено датасетов: {len(self.main_window.datasets)}", "success")
                 
+                if getattr(self.main_window, '_refresh_watch_active', False):
+                    try:
+                        self.main_window._check_refresh_watch_completion()
+                    except Exception as _e:
+                        logger.error("Ошибка проверки завершения обновления: %s", _e)
             except Exception as e:
                 self.main_window.log_message(f"✗ Ошибка при обновлении данных: {e}")
                 self.main_window.status_bar.showMessage("Ошибка обновления", 5000)

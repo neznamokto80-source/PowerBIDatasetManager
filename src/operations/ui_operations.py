@@ -1431,8 +1431,15 @@ class UIOperations:
             client.execute_cache_refresh_plan(plan_id)
             self.main_window.log_message(f"✓ Расписание '{plan_name}' запущено на выполнение")
 
+            if hasattr(self.main_window, 'start_refresh_watch') and getattr(self.main_window, 'current_pbirs_report', None):
+                self.main_window.start_refresh_watch([{
+                    'mode': 'server',
+                    'id': self.main_window.current_pbirs_report.get('Id'),
+                    'name': self.main_window.current_pbirs_report.get('Name', plan_name),
+                }])
+
             # Обновляем данные через 1 секунду
-            QTimer.singleShot(1000, self.main_window.load_pbirs_reports)
+            QTimer.singleShot(1000, self.main_window.refresh_data)
 
         except Exception as e:
             self.main_window.log_message(f"✗ Ошибка при запуске расписания: {e}")

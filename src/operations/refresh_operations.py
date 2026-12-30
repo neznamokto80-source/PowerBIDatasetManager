@@ -344,6 +344,14 @@ class RefreshOperations:
             self.main_window.log_message("✓ Ручное обновление запущено")
             self.main_window.status_bar.showMessage("Обновление запущено", 3000)
             
+            # Наблюдение за результатом обновления (автообновление + popup)
+            if hasattr(self.main_window, 'start_refresh_watch'):
+                self.main_window.start_refresh_watch([{
+                    'mode': 'service',
+                    'id': dataset_id,
+                    'name': dataset_name,
+                }])
+            
             # Обновляем данные через несколько секунд
             QTimer.singleShot(5000, self.main_window.refresh_data)
             
@@ -472,6 +480,17 @@ class RefreshOperations:
             except Exception as e:
                 errors.append(f"{dataset_name}: {str(e)}")
         
+        # Наблюдение за результатом обновления (автообновление + popup)
+        if hasattr(self.main_window, 'start_refresh_watch') and success > 0:
+            watched = []
+            for dataset in datasets:
+                watched.append({
+                    'mode': 'service',
+                    'id': dataset.get('id'),
+                    'name': dataset.get('name', dataset.get('id')),
+                })
+            self.main_window.start_refresh_watch(watched)
+
         # Итоговое сообщение
         if errors:
             self.main_window.log_message(f"✗ Ошибки при запуске обновления: {', '.join(errors)}")

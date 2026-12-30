@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "powerbi-dataset-manager"
-version = "1.2.1"
+version = "1.2.2"
 description = "Power BI Dataset Monitor & Manager — мониторинг и управление обновлением датасетов Power BI Service и Power BI Report Server"
 readme = "README.md"
 requires-python = ">=3.8"

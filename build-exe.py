@@ -83,6 +83,7 @@ def build_exe():
         "--onefile",
         "--name", OUTPUT_NAME,
         "--console",
+        "--icon", os.path.join(ROOT_DIR, "assets", "PowerBI_Doc_Gen.ico"),
         # Скрытые импорты PyQt5
         "--hidden-import", "PyQt5",
         "--hidden-import", "PyQt5.QtCore",

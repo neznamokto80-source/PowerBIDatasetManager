@@ -20,6 +20,8 @@ DEFAULT_SETTINGS = {
     "raw_logs_path": "debug",
     "pbi_tools_path": "",
     "monitor_interval_sec": 30,
+    "refresh_result_popup_enabled": True,
+    "auto_refresh_on_refresh_enabled": True,
     "telegram": {
         "enabled": False,
         "bot_token": "",

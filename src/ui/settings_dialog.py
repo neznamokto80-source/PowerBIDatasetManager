@@ -91,6 +91,16 @@ class SettingsDialog(QDialog):
         monitor_form.addRow("Периодичность опроса:", self._interval_combo)
         layout.addWidget(monitor_group)
 
+        refresh_group = QGroupBox("Обновление отчётов")
+        refresh_layout = QVBoxLayout(refresh_group)
+        self._refresh_popup_cb = QCheckBox("Показывать результат обновления (popup)")
+        self._auto_refresh_on_refresh_cb = QCheckBox(
+            "Автообновление при запуске обновления отчётов"
+        )
+        refresh_layout.addWidget(self._refresh_popup_cb)
+        refresh_layout.addWidget(self._auto_refresh_on_refresh_cb)
+        layout.addWidget(refresh_group)
+
         pbit_group = QGroupBox("Конвертация PBIX → PBIT (pbi-tools)")
         pbit_layout = QVBoxLayout(pbit_group)
         pbit_row = QHBoxLayout()
@@ -413,6 +423,13 @@ class SettingsDialog(QDialog):
         idx = self._interval_combo.findData(interval)
         self._interval_combo.setCurrentIndex(idx if idx >= 0 else 1)
 
+        self._refresh_popup_cb.setChecked(
+            bool(data.get('refresh_result_popup_enabled', True))
+        )
+        self._auto_refresh_on_refresh_cb.setChecked(
+            bool(data.get('auto_refresh_on_refresh_enabled', True))
+        )
+
         tg = data.get('telegram', {})
         self._tg_enabled.setChecked(bool(tg.get('enabled')))
         self._tg_token.setText(tg.get('bot_token', '') or '')
@@ -458,6 +475,8 @@ class SettingsDialog(QDialog):
             'pbi_tools_path': (self._pbi_tools_path_edit.text().strip()
                                if hasattr(self, '_pbi_tools_path_edit') else ''),
             'monitor_interval_sec': self._interval_combo.currentData(),
+            'refresh_result_popup_enabled': self._refresh_popup_cb.isChecked(),
+            'auto_refresh_on_refresh_enabled': self._auto_refresh_on_refresh_cb.isChecked(),
             'telegram': {
                 'enabled': self._tg_enabled.isChecked(),
                 'bot_token': self._tg_token.text().strip(),
@@ -505,6 +524,8 @@ class SettingsDialog(QDialog):
         if 'pbi_tools_path' in data:
             self.settings.set('pbi_tools_path', data['pbi_tools_path'])
         self.settings.set('monitor_interval_sec', data['monitor_interval_sec'])
+        self.settings.set('refresh_result_popup_enabled', data['refresh_result_popup_enabled'])
+        self.settings.set('auto_refresh_on_refresh_enabled', data['auto_refresh_on_refresh_enabled'])
         self.settings.update_section('telegram', data['telegram'])
         self.settings.update_section('email', data['email'])
         self.settings.update_section('notify', data['notify'])

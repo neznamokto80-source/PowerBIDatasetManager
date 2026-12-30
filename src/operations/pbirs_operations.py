@@ -714,6 +714,7 @@ class PBIRSOperations(BaseOperations):
         started = 0
         skipped = []
         errors = []
+        watched = []
         for report in reports:
             name = report.get('Name', 'Без имени')
             plan_ids = self._plan_ids(report)
@@ -721,14 +722,22 @@ class PBIRSOperations(BaseOperations):
                 skipped.append(name)
                 self.main_window.log_message(f"⚠ '{name}': пропущен, нет расписаний")
                 continue
+            report_started = False
             for pid in plan_ids:
                 try:
                     client.execute_cache_refresh_plan(pid)
                     started += 1
+                    report_started = True
                     self.main_window.log_message(f"✓ '{name}': обновление запущено (план {pid})")
                 except Exception as e:
                     errors.append(f"{name}: {e}")
                     self.main_window.log_message(f"✗ '{name}': ошибка запуска: {e}")
+            if report_started:
+                watched.append({
+                    'mode': 'server',
+                    'id': report.get('Id'),
+                    'name': name,
+                })
 
         summary = f"Запущено планов: {started} для {len(reports)} отчётов."
         if skipped:
@@ -736,6 +745,8 @@ class PBIRSOperations(BaseOperations):
         if errors:
             summary += f" Ошибок: {len(errors)}."
         self.main_window.log_message(summary)
+        if watched and hasattr(self.main_window, 'start_refresh_watch'):
+            self.main_window.start_refresh_watch(watched)
         if errors:
             QMessageBox.warning(self.main_window, "Обновление отмеченных", summary + "\n" + "\n".join(errors))
 
