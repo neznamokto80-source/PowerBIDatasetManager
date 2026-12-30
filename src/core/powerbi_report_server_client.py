@@ -53,9 +53,9 @@ class PowerBIReportServerClient:
                 self.auth = HttpNtlmAuth(username, password)
                 logger.info("Используется NTLM аутентификация с указанными учетными данными")
             else:
-                # Используем аутентификацию с пустыми учетными данными (текущий контекст Windows)
-                self.auth = HttpNtlmAuth('', '')
-                logger.info("Используется NTLM аутентификация с текущим пользователем Windows (пустые учетные данные)")
+                # Используем аутентификацию текущего пользователя Windows через SSPI (без KfW)
+                self.auth = HttpNtlmAuth(None, None)
+                logger.info("Используется NTLM аутентификация с текущим пользователем Windows (SSPI)")
                     
         except ImportError:
             logger.warning("Библиотека requests_ntlm не установлена. Установите: pip install requests_ntlm")
