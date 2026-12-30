@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "powerbi-dataset-manager"
-version = "1.1.1"
+version = "1.2.0"
 description = "Power BI Dataset Monitor & Manager — мониторинг и управление обновлением датасетов Power BI Service и Power BI Report Server"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -26,6 +26,10 @@ dependencies = [
 
     # Для Power BI Report Server (локальный сервер)
     "requests_ntlm>=1.3.0",
+
+    # Для чтения модели из .pbix (бинарный DataModel)
+    "pbixray>=0.15.0",
+    "pandas>=2.0.0",
 ]
 
 [project.optional-dependencies]

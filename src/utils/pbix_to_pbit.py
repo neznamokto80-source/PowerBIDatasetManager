@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import codecs
+import io
 import json
 import os
 import re
@@ -888,7 +889,7 @@ def _parse_model_simple(obj: Any) -> Tuple[list, list, list, list, list]:
 def _build_pbix_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocument:
     """Читает PBIX и заполняет PbitDocument моделью и Layout."""
     try:
-        zf = zipfile.ZipFile(pbix_content)
+        zf = zipfile.ZipFile(io.BytesIO(pbix_content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -933,7 +934,7 @@ def _build_pbix_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocument
 def _build_simple_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocument:
     """Строит минимальный PbitDocument без распаковки DataModel и без Layout."""
     try:
-        zf = zipfile.ZipFile(pbix_content)
+        zf = zipfile.ZipFile(io.BytesIO(pbix_content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -1002,7 +1003,7 @@ def convert_pbix_to_pbit(path: str, out_path: str) -> str:
 def _read_pbix_archive(content: bytes) -> Tuple[Optional[Any], Optional[Any]]:
     """Извлекает из PBIX JSON-модель и Layout (если есть)."""
     try:
-        zf = zipfile.ZipFile(content)
+        zf = zipfile.ZipFile(io.BytesIO(content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -1152,7 +1153,7 @@ def _build_pbit_from_pbix(pbix_content: bytes, out_path: str) -> str:
     - сохранить в out_path
     """
     try:
-        zf = zipfile.ZipFile(pbix_content)
+        zf = zipfile.ZipFile(io.BytesIO(pbix_content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -1195,19 +1196,202 @@ def _safe_filename(name: str) -> str:
     return name.rstrip(' .') or 'report'
 
 
-def _build_simple_pbit(pbix_content: bytes, out_path: str) -> str:
-    """Создаёт мини-|pbit с только моделью + Layout (если есть).
-    
-    Вариант 1 (чистый Python): читаем ZIP PBIX, извлекаем JSON-модель и Layout,
-    создаём новый ZIP-архив .pbit без внешних EXE.
-    
-    Если в PBIX только бинарный DataModel (нет JSON DataModelSchema), 
-    конвертация невозможна без pbi-tools (распаковка XPress9/A).
+def _pbixray_records(frame: Any) -> list:
+    """DataFrame (или None) в список словарей."""
+    if frame is None:
+        return []
+    try:
+        if getattr(frame, 'empty', False):
+            return []
+        return list(frame.to_dict('records'))
+    except (AttributeError, TypeError, ValueError):
+        return []
+
+
+def _pandas_to_tmsl_type(value: Any) -> str:
+    """Тип pandas из pbixray в тип TMSL."""
+    text = str(value or '').lower()
+    if text.startswith(('int', 'uint')):
+        return 'int64'
+    if text.startswith(('float', 'double')):
+        return 'double'
+    if text.startswith('datetime'):
+        return 'dateTime'
+    if text.startswith('bool'):
+        return 'boolean'
+    if 'decimal' in text or 'currency' in text:
+        return 'currency'
+    return 'string'
+
+
+def _model_schema_from_pbixray(pbix_path: str) -> Optional[dict]:
+    """Собирает DataModelSchema из бинарного DataModel через pbixray.
+
+    Возвращает словарь DataModelSchema или None, если pbixray недоступен
+    или не смог прочитать модель.
     """
     try:
-        zf = zipfile.ZipFile(pbix_content)
+        from pbixray import PBIXRay
+    except ImportError:
+        return None
+    try:
+        reader = PBIXRay(pbix_path)
+    except Exception:
+        return None
+    try:
+        schema = _pbixray_records(getattr(reader, 'schema', None))
+        measures = _pbixray_records(getattr(reader, 'dax_measures', None))
+        dax_columns = _pbixray_records(getattr(reader, 'dax_columns', None))
+        dax_tables = _pbixray_records(getattr(reader, 'dax_tables', None))
+        relationships = _pbixray_records(getattr(reader, 'relationships', None))
+        queries = _pbixray_records(getattr(reader, 'power_query', None))
+        try:
+            rls = _pbixray_records(getattr(reader, 'rls', None))
+        except Exception:
+            rls = []
+    finally:
+        try:
+            reader.close()
+        except Exception:
+            pass
+
+    tables: Dict[str, Dict[str, Any]] = {}
+    order: list = []
+
+    def table(name: str) -> Dict[str, Any]:
+        if name not in tables:
+            tables[name] = {'name': name, 'columns': [], 'measures': [], 'partitions': []}
+            order.append(name)
+        return tables[name]
+
+    dax_col_map = {
+        (str(r.get('TableName') or ''), str(r.get('ColumnName') or r.get('Name') or '')): r
+        for r in dax_columns
+    }
+    for row in schema:
+        t_name = str(row.get('TableName') or '').strip()
+        c_name = str(row.get('ColumnName') or '').strip()
+        if not t_name or not c_name:
+            continue
+        entry = table(t_name)
+        dcol = dax_col_map.get((t_name, c_name))
+        col: Dict[str, Any] = {
+            'name': c_name,
+            'dataType': _pandas_to_tmsl_type(row.get('PandasDataType') or row.get('DataType')),
+        }
+        if dcol is not None:
+            col['type'] = 'calculated'
+            expr = dcol.get('Expression')
+            if expr:
+                col['expression'] = [str(expr)]
+        entry['columns'].append(col)
+
+    for row in dax_columns:
+        t_name = str(row.get('TableName') or '').strip()
+        c_name = str(row.get('ColumnName') or row.get('Name') or '').strip()
+        if not t_name or not c_name:
+            continue
+        entry = table(t_name)
+        if not any(c['name'] == c_name for c in entry['columns']):
+            entry['columns'].append({
+                'name': c_name,
+                'dataType': 'string',
+                'type': 'calculated',
+                'expression': [str(row.get('Expression') or '')],
+            })
+
+    for row in measures:
+        t_name = str(row.get('TableName') or '').strip() or 'Меры'
+        m_name = str(row.get('Name') or '').strip()
+        if not m_name:
+            continue
+        measure: Dict[str, Any] = {
+            'name': m_name,
+            'expression': [str(row.get('Expression') or '')],
+        }
+        if row.get('Description'):
+            measure['description'] = str(row.get('Description'))
+        if row.get('DisplayFolder'):
+            measure['displayFolder'] = str(row.get('DisplayFolder'))
+        table(t_name)['measures'].append(measure)
+
+    for row in queries:
+        t_name = str(row.get('TableName') or '').strip()
+        expr = row.get('Expression')
+        if t_name and expr:
+            table(t_name)['partitions'].append({
+                'name': t_name,
+                'mode': 'import',
+                'source': {'type': 'm', 'expression': [str(expr)]},
+            })
+
+    for row in dax_tables:
+        t_name = str(row.get('TableName') or '').strip()
+        expr = row.get('Expression')
+        if t_name and expr:
+            table(t_name)['partitions'].append({
+                'name': 'Calculated',
+                'mode': 'import',
+                'source': {'type': 'calculated', 'expression': [str(expr)]},
+            })
+
+    model: Dict[str, Any] = {
+        'name': 'Model',
+        'tables': [tables[name] for name in order],
+        'relationships': [],
+        'roles': [],
+    }
+    for idx, row in enumerate(relationships, 1):
+        card = str(row.get('Cardinality') or '')
+        from_card, to_card = ('', '')
+        if ':' in card:
+            from_card, to_card = card.split(':', 1)
+        model['relationships'].append({
+            'name': f"Связь {idx}",
+            'fromTable': str(row.get('FromTableName') or ''),
+            'fromColumn': str(row.get('FromColumnName') or ''),
+            'toTable': str(row.get('ToTableName') or ''),
+            'toColumn': str(row.get('ToColumnName') or ''),
+            'isActive': bool(row.get('IsActive', True)),
+            'fromCardinality': from_card,
+            'toCardinality': to_card,
+            'crossFilteringBehavior': str(row.get('CrossFilteringBehavior') or ''),
+        })
+
+    roles: Dict[str, Dict[str, Any]] = {}
+    for row in rls:
+        role_name = str(row.get('RoleName') or '').strip()
+        if not role_name:
+            continue
+        role = roles.setdefault(role_name, {
+            'name': role_name,
+            'description': str(row.get('RoleDescription') or ''),
+            'modelPermission': 'read',
+            'tablePermissions': [],
+        })
+        t_name = str(row.get('TableName') or '').strip()
+        if t_name:
+            role['tablePermissions'].append({
+                'name': t_name,
+                'filterExpression': [str(row.get('FilterExpression') or '')],
+                'metadataPermission': str(row.get('MetadataPermission') or ''),
+            })
+    model['roles'] = list(roles.values())
+
+    return {'compatibilityLevel': 1550, 'model': model}
+
+
+def _build_simple_pbit(pbix_content: bytes, out_path: str) -> str:
+    """Создаёт мини-.pbit с моделью и Layout (без данных).
+
+    Читает ZIP PBIX, берёт JSON-модель DataModelSchema и Layout и собирает
+    новый ZIP .pbit без внешних EXE. Если модель в PBIX бинарная (DataModel),
+    DataModelSchema восстанавливается через pbixray.
+    """
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(pbix_content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
-        raise PbitParseError(
+        raise PbixToPbitError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
         ) from exc
 
@@ -1216,36 +1400,51 @@ def _build_simple_pbit(pbix_content: bytes, out_path: str) -> str:
         model_data, _ = _read_member_json(zf, 'DataModelSchema')
         if model_data is None:
             if 'datamodel' in members:
-                raise PbitParseError(
-                    "PBIX содержит бинарную модель DataModel. "
-                    "Конвертация без pbi-tools (XPress9) невозможна. "
-                    "Используйте кнопку «Скачать шаблон .pbit» в PBIRS."
-                )
-            raise PbitParseError("В архиве не найден DataModelSchema — это не .pbix")
+                import tempfile
+                tmp_pbix = tempfile.NamedTemporaryFile(suffix='.pbix', delete=False)
+                try:
+                    tmp_pbix.write(pbix_content)
+                    tmp_pbix.close()
+                    model_data = _model_schema_from_pbixray(tmp_pbix.name)
+                finally:
+                    try:
+                        os.unlink(tmp_pbix.name)
+                    except OSError:
+                        pass
+                if model_data is None:
+                    raise PbixToPbitError(
+                        "PBIX содержит бинарную модель DataModel. "
+                        "Для конвертации в .pbit установите пакет pbixray "
+                        "(pip install pbixray)."
+                    )
+            else:
+                raise PbixToPbitError("В архиве не найден DataModelSchema — это не .pbix")
 
         layout_data, _ = _read_member_json(zf, 'Layout')
         if layout_data is None:
-            raise PbitParseError("В отчёте не найден Layout (макет отчёта)")
+            raise PbixToPbitError("В отчёте не найден Layout (макет отчёта)")
 
-    # Кодируем JSON в UTF-16LE с BOM
+        # Копируем служебные части отчёта как есть: Layout, DiagramLayout,
+        # темы, метаданные. Бинарную модель и старую схему не переносим.
+        parts: list = []
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename.replace('\\', '/')
+            base = name.rsplit('/', 1)[-1].lower()
+            if base in ('datamodel', 'datamodelschema', 'datamodelschema.json'):
+                continue
+            parts.append((name, zf.read(info)))
+
+    # Модель пишем в каноническую часть пакета .pbit: DataModelSchema (UTF-16LE с BOM).
     model_json_text = json.dumps(model_data, ensure_ascii=False)
-    layout_json_text = json.dumps(layout_data, ensure_ascii=False)
-    
-    # Конвертируем в UTF-16LE с BOM
     model_bytes = codecs.BOM_UTF16_LE + model_json_text.encode('utf-16-le')
-    layout_bytes = codecs.BOM_UTF16_LE + layout_json_text.encode('utf-16-le')
 
-    # Записываем ZIP
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED) as out_zf:
-        # Используем ZipInfo для явного указания имени
-        info_model = zipfile.ZipInfo('DataModelSchema.json')
-        info_model.compress_type = zipfile.ZIP_DEFLATED
-        out_zf.writestr(info_model, model_bytes)
-        
-        info_layout = zipfile.ZipInfo('Layout.json')
-        info_layout.compress_type = zipfile.ZIP_DEFLATED
-        out_zf.writestr(info_layout, layout_bytes)
+        out_zf.writestr('DataModelSchema', model_bytes)
+        for name, raw in parts:
+            out_zf.writestr(name, raw)
 
     return out_path
 
@@ -1323,7 +1522,7 @@ def _read_report_data(zf: zipfile.ZipFile):
 def _build_simple_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocument:
     """Строит минимальный PbitDocument без распаковки DataModel и Layout."""
     try:
-        zf = zipfile.ZipFile(pbix_content)
+        zf = zipfile.ZipFile(io.BytesIO(pbix_content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -1368,7 +1567,7 @@ def _build_simple_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocume
 def _read_pbix_archive(content: bytes) -> Tuple[Optional[Any], Optional[Any]]:
     """Извлекает из PBIX JSON-модель и Layout (если есть)."""
     try:
-        zf = zipfile.ZipFile(content)
+        zf = zipfile.ZipFile(io.BytesIO(content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -1508,7 +1707,7 @@ def _read_report_data(zf: zipfile.ZipFile):
 def _build_simple_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocument:
     """Строит минимальный PbitDocument без распаковки DataModel и Layout."""
     try:
-        zf = zipfile.ZipFile(pbix_content)
+        zf = zipfile.ZipFile(io.BytesIO(pbix_content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -1553,7 +1752,7 @@ def _build_simple_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocume
 def _read_pbix_archive(content: bytes) -> Tuple[Optional[Any], Optional[Any]]:
     """Извлекает из PBIX JSON-модель и Layout (если есть)."""
     try:
-        zf = zipfile.ZipFile(content)
+        zf = zipfile.ZipFile(io.BytesIO(content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -1693,7 +1892,7 @@ def _read_report_data(zf: zipfile.ZipFile):
 def _build_simple_document(pbix_content: bytes, doc: PbitDocument) -> PbitDocument:
     """Строит минимальный PbitDocument без распаковки DataModel и Layout."""
     try:
-        zf = zipfile.ZipFile(pbix_content)
+        zf = zipfile.ZipFile(io.BytesIO(pbix_content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"

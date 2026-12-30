@@ -138,10 +138,15 @@ QGroupBox::title {
     left: 12px;
     padding: 0 6px;
     color: $group_title;
-    background-color: transparent;
+    background-color: $bg;
 }
 QGroupBox#icon_group::title {
+    left: 8px;
+    padding: 0 6px 0 26px;
     color: $group_title;
+}
+#sidebar QGroupBox::title {
+    background-color: $sidebar;
 }
 QLabel {
     background-color: transparent;

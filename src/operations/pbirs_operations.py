@@ -445,14 +445,22 @@ class PBIRSOperations(BaseOperations):
     @staticmethod
     def _documentation_from_content(content: bytes, report_name: str,
                                     directory: str, basename: str):
-        """PBIX-байты -> .pbit (чистый Python) -> документация (MD, HTML)."""
-        # Вариант 1: без pbi-tools, чистым Python.
-        from src.utils.pbix_to_pbit import _build_simple_pbit
+        """PBIX-байты -> .pbit -> FSD-документация (HTML).
+
+        Пишем байты во временный .pbix. generate_documentation сначала
+        конвертирует его в .pbit (модель + Layout), затем строит документы.
+        """
+        import shutil
         import tempfile
-        pbit_tmp = os.path.join(tempfile.mkdtemp(prefix='pbit_doc_'), 'source.pbit')
-        _build_simple_pbit(content, pbit_tmp)
-        return generate_documentation(pbit_tmp, output_dir=directory,
-                                      basename=basename, formats=('md', 'html'))
+        tmp_dir = tempfile.mkdtemp(prefix='pbix_doc_')
+        pbix_tmp = os.path.join(tmp_dir, f"{basename or 'report'}.pbix")
+        try:
+            with open(pbix_tmp, 'wb') as f:
+                f.write(content)
+            return generate_documentation(pbix_tmp, output_dir=directory,
+                                          basename=basename, formats=('html',))
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
     def _docs_initial_dir(self) -> str:
         """Начальная папка для диалога выбора каталога документации."""

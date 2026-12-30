@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Диалог «Документация из PBIT»: выбор шаблона .pbit, папки результата,
-генерация Markdown и HTML самостоятельным модулем src.docgen.
+Диалог «Документация из PBIT»: выбор шаблона .pbit или отчёта .pbix,
+папки результата, генерация HTML-документа FSD модулем src.docgen.
 """
 
 import os
@@ -27,7 +27,7 @@ def default_docs_dir() -> str:
 
 
 class PbitDocumentationDialog(QDialog):
-    """Диалог создания документации из шаблона Power BI (.pbit)."""
+    """Диалог создания FSD-документации из .pbit или .pbix."""
 
     def __init__(self, parent=None, initial_path=None):
         super().__init__(parent)
@@ -41,13 +41,13 @@ class PbitDocumentationDialog(QDialog):
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(10)
 
-        title = QLabel("Документация из шаблона Power BI (.pbit)")
+        title = QLabel("Документация по отчёту Power BI (FSD)")
         title.setStyleSheet("font-size: 16px; font-weight: 600;")
         root.addWidget(title)
         hint = QLabel(
-            "Разбирает модель, меры, связи, источники, страницы и визуалы. "
-            "Строит lineage и создаёт файлы Markdown и HTML. "
-            "Модуль самостоятельный: pbi-tools и PBIT-Analyzer не нужны."
+            "Создаёт один файл FSD_<отчёт>_<дата>.html: модель, меры, связи, "
+            "схема модели, листы, макеты, фильтры, RLS. "
+            ".pbix сначала конвертируется в .pbit (бинарная модель — через pbixray)."
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color: palette(mid);")
@@ -58,9 +58,9 @@ class PbitDocumentationDialog(QDialog):
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
 
-        grid.addWidget(QLabel("Шаблон (.pbit):"), 0, 0)
+        grid.addWidget(QLabel("Файл (.pbit/.pbix):"), 0, 0)
         self.path_edit = QLineEdit()
-        self.path_edit.setPlaceholderText("Выберите файл .pbit")
+        self.path_edit.setPlaceholderText("Выберите файл .pbit или .pbix")
         self.path_edit.textChanged.connect(self._update_buttons)
         grid.addWidget(self.path_edit, 0, 1)
         self.browse_file_btn = QPushButton("Обзор…")
@@ -70,7 +70,7 @@ class PbitDocumentationDialog(QDialog):
 
         grid.addWidget(QLabel("Папка для документов:"), 1, 0)
         self.output_edit = QLineEdit(default_docs_dir())
-        self.output_edit.setPlaceholderText("Папка для файлов .md и .html")
+        self.output_edit.setPlaceholderText("Папка для файла .html")
         grid.addWidget(self.output_edit, 1, 1)
         self.browse_output_btn = QPushButton("Обзор…")
         self.browse_output_btn.setObjectName("secondary")
@@ -79,8 +79,8 @@ class PbitDocumentationDialog(QDialog):
         root.addLayout(grid)
 
         note = QLabel(
-            "Поддерживается только .pbit. Для .pbix сначала сохраните шаблон "
-            "через pbi-tools (кнопка «Скачать шаблон .pbit» или пункт контекстного меню)."
+            "Файлы .pbix конвертируются в .pbit и только потом строится документация. "
+            "Для бинарной модели нужен пакет pbixray."
         )
         note.setWordWrap(True)
         note.setStyleSheet("color: palette(mid);")
@@ -140,8 +140,8 @@ class PbitDocumentationDialog(QDialog):
         if not os.path.isdir(start_dir):
             start_dir = ''
         path, _ = QFileDialog.getOpenFileName(
-            self, "Выберите шаблон Power BI", start_dir,
-            "Шаблоны Power BI (*.pbit);;Все файлы (*)"
+            self, "Выберите файл Power BI", start_dir,
+            "Файлы Power BI (*.pbit *.pbix);;Шаблоны (*.pbit);;Отчёты (*.pbix);;Все файлы (*)"
         )
         if path:
             self.path_edit.setText(path)
@@ -166,11 +166,10 @@ class PbitDocumentationDialog(QDialog):
         path = os.path.expanduser(self.path_edit.text().strip())
         if not path:
             return
-        if not path.lower().endswith('.pbit'):
+        if not path.lower().endswith(('.pbit', '.pbix')):
             QMessageBox.warning(
                 self, "Документация из PBIT",
-                "Выберите файл шаблона с расширением .pbit.\n"
-                "Для .pbix сначала сохраните шаблон через pbi-tools."
+                "Выберите файл с расширением .pbit или .pbix."
             )
             return
         if not os.path.isfile(path):
@@ -189,7 +188,7 @@ class PbitDocumentationDialog(QDialog):
         self.open_html_btn.setEnabled(False)
         try:
             result = generate_documentation(path, output_dir=output_dir,
-                                            formats=("md", "html"))
+                                            formats=("html",))
         except PbitParseError as error:
             self.progress.setVisible(False)
             self._update_buttons()

@@ -5,8 +5,8 @@
 
 Вариант 1 (чистый Python, без pbi-tools и сторонних pip-пакетов):
 - Для .pbit: читает DataModelSchema и Layout, строит lineage.
-- Для .pbix: читает Layout (всегда) и DataModelSchema если есть как JSON;
-  бинарный DataModel не читается (требует pbi-tools).
+- Для .pbix: читает Layout (всегда), DataModelSchema если есть как JSON
+  и бинарный DataModel через pbixray (необязательный пакет).
 
 Не зависит от внешнего проекта PBIT-Analyzer и PyQt: только стандартная
 библиотека Python.

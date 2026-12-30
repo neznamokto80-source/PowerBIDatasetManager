@@ -12,7 +12,7 @@
 
 from PyQt5.QtWidgets import (
     QFrame, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QGroupBox,
-    QStyle, QStyleOptionViewItem, QApplication
+    QStyle, QStyleOptionGroupBox, QStyleOptionViewItem, QApplication
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QRect, QSize, QTimer
 from PyQt5.QtGui import QPainter, QColor, QPixmap, QIcon, QFont
@@ -141,9 +141,15 @@ class IconGroupBox(QGroupBox):
         super(IconGroupBox, self).paintEvent(event)
         if self._icon is None or self._icon.isNull():
             return
-        painter = QPainter(self)
+        opt = QStyleOptionGroupBox()
+        self.initStyleOption(opt)
+        rect = self.style().subControlRect(
+            QStyle.CC_GroupBox, opt, QStyle.SC_GroupBoxLabel, self)
         pm = self._icon.pixmap(14, 14)
-        painter.drawPixmap(10, 8, pm)
+        x = max(12, rect.left() - pm.width() - 4)
+        y = rect.top() + (rect.height() - pm.height()) // 2
+        painter = QPainter(self)
+        painter.drawPixmap(x, max(0, y), pm)
         painter.end()
 
 

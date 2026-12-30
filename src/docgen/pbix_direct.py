@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import codecs
+import io
 import json
 import zipfile
 from dataclasses import dataclass, field
@@ -59,7 +60,7 @@ def _read_pbix_content(content: bytes) -> PbixDocument:
     )
     
     try:
-        zf = zipfile.ZipFile(content)
+        zf = zipfile.ZipFile(io.BytesIO(content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -151,7 +152,7 @@ def read_pbix_layout_only(content: bytes) -> Dict[str, Any]:
         PbitParseError: если Layout не найден
     """
     try:
-        zf = zipfile.ZipFile(content)
+        zf = zipfile.ZipFile(io.BytesIO(content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
@@ -175,7 +176,7 @@ def read_pbix_model_only(content: bytes) -> Optional[Dict[str, Any]]:
         Словарь с DataModelSchema JSON или None если нет/бинарный
     """
     try:
-        zf = zipfile.ZipFile(content)
+        zf = zipfile.ZipFile(io.BytesIO(content))
     except (FileNotFoundError, zipfile.BadZipFile) as exc:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"

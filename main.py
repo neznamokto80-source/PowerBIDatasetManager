@@ -33,6 +33,9 @@ def ensure_dependencies():
         "msal",
         "requests",
         "python-dateutil",
+        "requests_ntlm",
+        "pbixray",
+        "pandas",
     ]
     missing = []
     for package in required_packages:
@@ -50,6 +53,9 @@ def ensure_dependencies():
                 "msal": "msal",
                 "requests": "requests",
                 "python-dateutil": "dateutil",
+                "requests_ntlm": "requests_ntlm",
+                "pbixray": "pbixray",
+                "pandas": "pandas",
             }
             module_name = module_map.get(package, package)
             try:
@@ -65,7 +71,9 @@ def ensure_dependencies():
     try:
         for pkg in missing:
             logging.info(f"Установка {pkg}...")
-            subprocess.check_call([sys.executable, "-m", "pip", "install", pkg])
+            subprocess.check_call([
+                sys.executable, "-m", "pip", "install", "--disable-pip-version-check", pkg
+            ])
         logging.info("Все пакеты установлены успешно.")
         return True
     except subprocess.CalledProcessError as e:

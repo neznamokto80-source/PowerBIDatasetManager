@@ -13,6 +13,13 @@ import re
 from typing import Any, Dict, List
 
 from .parser import PbitDocument
+from .visuals import (
+    VISUAL_CSS,
+    render_diagram_markdown,
+    render_model_diagram,
+    render_page_mockups_html,
+    render_page_mockups_markdown,
+)
 
 _TYPE_LABELS = {
     'column': 'Столбец',
@@ -127,6 +134,10 @@ def render_markdown(doc: PbitDocument, focus: str = '') -> str:
         ['Запросы и скрипты', stats.get('queries', 0)],
         ['Страницы отчёта', stats.get('pages', 0)],
         ['Визуалы', stats.get('visuals', 0)],
+        ['Роли (RLS)', stats.get('roles', 0)],
+        ['Группы вычислений', stats.get('calculation_groups', 0)],
+        ['Закладки', stats.get('bookmarks', 0)],
+        ['Фильтров отчёта', doc.report_filter_count],
     ]))
     if doc.warnings:
         out.append('### Предупреждения\n')
@@ -141,9 +152,24 @@ def render_markdown(doc: PbitDocument, focus: str = '') -> str:
         out.append(f"### {table['id']} — {table['name']}{flags}\n")
         if table.get('description'):
             out.append(f"{table['description']}\n")
-        out.append(f"Столбцов: {table.get('column_count', 0)}, "
-                   f"мер: {table.get('measure_count', 0)}, "
-                   f"иерархий: {table.get('hierarchy_count', 0)}.\n")
+        detail = (f"Столбцов: {table.get('column_count', 0)}, "
+                  f"мер: {table.get('measure_count', 0)}, "
+                  f"иерархий: {table.get('hierarchy_count', 0)}")
+        if table.get('storage_mode'):
+            detail += f", режим хранения: {table['storage_mode']}"
+        if table.get('partition_count'):
+            detail += f", партиций: {table['partition_count']}"
+        out.append(detail + '.\n')
+        if table.get('is_field_parameter'):
+            out.append('_Параметр полей (field parameter)._\n')
+        if table.get('has_calculation_group'):
+            out.append('_Таблица группы вычислений._\n')
+        for hierarchy in table.get('hierarchies') or []:
+            levels = ' → '.join(hierarchy.get('levels') or [])
+            out.append(f"- Иерархия **{hierarchy.get('name', '')}**: "
+                       f"{levels or '—'}")
+        if table.get('hierarchies'):
+            out.append('')
         cols = [c for c in doc.columns if c.get('table') == table['name']]
         rows = []
         for col in cols:
@@ -165,6 +191,47 @@ def render_markdown(doc: PbitDocument, focus: str = '') -> str:
                     out.append('Зависимости: ' + ', '.join(deps) + '\n')
     if not doc.tables:
         out.append('_(таблицы не найдены)_\n')
+
+    # Группы вычислений
+    if doc.calculation_groups:
+        out.append('## Группы вычислений\n')
+        for group in doc.calculation_groups:
+            out.append(f"### {group.get('table', '')}\n")
+            meta = []
+            if group.get('precedence') is not None:
+                meta.append(f"Приоритет: {group.get('precedence')}")
+            if group.get('description'):
+                meta.append(str(group.get('description')))
+            if meta:
+                out.append('; '.join(meta) + '\n')
+            items = group.get('items') or []
+            if items:
+                out.append(_md_table(
+                    ['Элемент', 'Порядок', 'Формат', 'Описание'],
+                    [[i.get('name', ''),
+                      i.get('ordinal') if i.get('ordinal') is not None else '—',
+                      i.get('format', '') or '—', i.get('description', '') or '—']
+                     for i in items],
+                ))
+                for item in items:
+                    out.append(f"#### {item.get('name', '')}\n")
+                    if item.get('description'):
+                        out.append(f"{item['description']}\n")
+                    out.append(_dax_block(item.get('expression', '')))
+            else:
+                out.append('_(элементов нет)_\n')
+
+    # Параметры полей
+    field_params = [t for t in doc.tables if t.get('is_field_parameter')]
+    if field_params:
+        out.append('## Параметры полей\n')
+        rows = []
+        for table in field_params:
+            expr = next((q.get('expression', '') for q in doc.queries
+                         if q.get('table') == table.get('name') and q.get('expression')), '')
+            rows.append([table.get('name', ''), table.get('description', '') or '—',
+                         expr or '—'])
+        out.append(_md_table(['Таблица', 'Описание', 'Выражение'], rows))
 
     # Меры
     out.append('## Меры\n')
@@ -207,6 +274,10 @@ def render_markdown(doc: PbitDocument, focus: str = '') -> str:
          for r in doc.relationships],
     ))
 
+    # Схема модели
+    out.append('## Схема модели\n')
+    out.append(render_diagram_markdown(doc))
+
     # Источники данных
     out.append('## Источники данных\n')
     rows = []
@@ -235,13 +306,18 @@ def render_markdown(doc: PbitDocument, focus: str = '') -> str:
     else:
         out.append('_(запросы не найдены)_\n')
 
+    # Макеты листов
+    out.append('## Макеты листов\n')
+    out.append(render_page_mockups_markdown(doc))
+
     # Отчёт: страницы и визуалы
     out.append('## Отчёт: страницы и визуалы\n')
     if doc.pages:
         out.append(_md_table(
-            ['№', 'Страница', 'ID', 'Видимость', 'Визуалов', 'Размеры'],
+            ['№', 'Страница', 'ID', 'Видимость', 'Визуалов', 'Фильтров', 'Размеры'],
             [[p.get('index', ''), p.get('name', ''), p.get('id', ''),
               'Скрыт' if p.get('hidden') else 'Видим', p.get('visual_count', 0),
+              p.get('filter_count', 0),
               (f"{p.get('width')} × {p.get('height')}"
                if p.get('width') is not None and p.get('height') is not None else '—')]
              for p in doc.pages],
@@ -279,6 +355,35 @@ def render_markdown(doc: PbitDocument, focus: str = '') -> str:
                     out.append('')
     else:
         out.append('_(страницы отчёта не найдены)_\n')
+
+    # Закладки
+    if doc.bookmarks:
+        out.append('## Закладки\n')
+        for name in doc.bookmarks:
+            out.append(f"- {name}")
+        out.append('')
+
+    # Роли и безопасность
+    if doc.roles:
+        out.append('## Роли и безопасность (RLS)\n')
+        for role in doc.roles:
+            out.append(f"### {role.get('name', '')}\n")
+            meta = []
+            if role.get('model_permission'):
+                meta.append(f"Разрешение модели: {role['model_permission']}")
+            if role.get('description'):
+                meta.append(str(role['description']))
+            if meta:
+                out.append('; '.join(meta) + '\n')
+            permissions = role.get('permissions') or []
+            if permissions:
+                out.append(_md_table(
+                    ['Таблица', 'Фильтр (DAX)', 'Доступ к метаданным'],
+                    [[p.get('table', '') or '—', p.get('filter', '') or '—',
+                      p.get('metadata_permission', '') or '—'] for p in permissions],
+                ))
+            else:
+                out.append('_(ограничений по таблицам нет)_\n')
 
     # Lineage
     out.append('## Lineage (зависимости)\n')
@@ -428,6 +533,8 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
         ('Запросы', stats.get('queries', 0)),
         ('Страницы', stats.get('pages', 0)),
         ('Визуалы', stats.get('visuals', 0)),
+        ('Роли (RLS)', stats.get('roles', 0)),
+        ('Группы вычислений', stats.get('calculation_groups', 0)),
     ]
     cards_html = ''.join(
         f'<div class="card"><div class="value">{_esc(v)}</div>'
@@ -441,6 +548,7 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
         f'{_esc(doc.compatibility_level if doc.compatibility_level is not None else "—")}'
         + (f' · Модель: {_esc(doc.model_name)}' if doc.model_name else '')
         + (f' · Культура: {_esc(doc.culture)}' if doc.culture else '')
+        + (f' · Фильтров отчёта: {doc.report_filter_count}' if doc.report_filter_count else '')
         + '</p>'
     )
     parts.append(f'<div class="cards">{cards_html}</div>')
@@ -460,11 +568,22 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
             )
             if table.get('description'):
                 parts.append(f'<p>{_esc(table["description"])}</p>')
-            parts.append(
-                f'<p class="muted">Столбцов: {table.get("column_count", 0)} · '
-                f'мер: {table.get("measure_count", 0)} · '
-                f'иерархий: {table.get("hierarchy_count", 0)}</p>'
-            )
+            info = (f'Столбцов: {table.get("column_count", 0)} · '
+                    f'мер: {table.get("measure_count", 0)} · '
+                    f'иерархий: {table.get("hierarchy_count", 0)}')
+            if table.get('storage_mode'):
+                info += f' · режим: {table["storage_mode"]}'
+            if table.get('partition_count'):
+                info += f' · партиций: {table["partition_count"]}'
+            parts.append(f'<p class="muted">{_esc(info)}</p>')
+            if table.get('is_field_parameter'):
+                parts.append('<p><span class="badge">параметр полей</span></p>')
+            if table.get('has_calculation_group'):
+                parts.append('<p><span class="badge">группа вычислений</span></p>')
+            for hierarchy in table.get('hierarchies') or []:
+                levels = ' → '.join(hierarchy.get('levels') or [])
+                parts.append(f'<p class="muted">Иерархия <b>{_esc(hierarchy.get("name", ""))}</b>: '
+                             f'{_esc(levels or "—")}</p>')
             cols = [c for c in doc.columns if c.get('table') == table.get('name')]
             rows = []
             for col in cols:
@@ -488,6 +607,48 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
                              + '</div>')
     else:
         parts.append('<p class="muted">(таблицы не найдены)</p>')
+
+    # Группы вычислений
+    if doc.calculation_groups:
+        parts.append('<h2 id="calcgroups">Группы вычислений</h2>')
+        for group in doc.calculation_groups:
+            parts.append(f'<h3>{_esc(group.get("table", ""))}</h3>')
+            meta = []
+            if group.get('precedence') is not None:
+                meta.append(f"Приоритет: {group.get('precedence')}")
+            if group.get('description'):
+                meta.append(str(group.get('description')))
+            if meta:
+                parts.append(f'<p class="muted">{_esc(" · ".join(meta))}</p>')
+            items = group.get('items') or []
+            if items:
+                rows = [[_hr(i.get('name', '')),
+                         _hr(i.get('ordinal') if i.get('ordinal') is not None else '—'),
+                         _hr(i.get('format', '') or '—'),
+                         _hr(i.get('description', '') or '—')] for i in items]
+                parts.append(_html_table(['Элемент', 'Порядок', 'Формат', 'Описание'], rows))
+                for item in items:
+                    parts.append('<div class="block">'
+                                 f'<b>{_esc(item.get("name", ""))}</b>'
+                                 + (f'<p>{_esc(item.get("description"))}</p>'
+                                    if item.get('description') else '')
+                                 + _html_code(item.get('expression', ''), 'dax')
+                                 + '</div>')
+            else:
+                parts.append('<p class="muted">(элементов нет)</p>')
+
+    # Параметры полей
+    field_params = [t for t in doc.tables if t.get('is_field_parameter')]
+    if field_params:
+        parts.append('<h2 id="fieldparams">Параметры полей</h2>')
+        rows = []
+        for table in field_params:
+            expr = next((q.get('expression', '') for q in doc.queries
+                         if q.get('table') == table.get('name') and q.get('expression')), '')
+            rows.append([_hr(table.get('name', '')),
+                         _hr(table.get('description', '') or '—'),
+                         _html_code(expr, 'm') if expr else '—'])
+        parts.append(_html_table(['Таблица', 'Описание', 'Выражение'], rows))
 
     # Меры
     parts.append('<h2 id="measures">Меры</h2>')
@@ -535,6 +696,10 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
     ] for r in doc.relationships]
     parts.append(_html_table(['Связь', 'Откуда', 'Куда', 'Активна', 'Кардинальность', 'Фильтрация'], rows))
 
+    # Схема модели (ER)
+    parts.append('<h2 id="diagram">Схема модели</h2>')
+    parts.append(render_model_diagram(doc))
+
     # Источники
     parts.append('<h2 id="sources">Источники данных</h2>')
     rows = [[_hr(ds.get('name', '')), _hr(ds.get('type', '')),
@@ -552,13 +717,18 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
         parts.append(f'<div class="block"><b>{_esc(title)}{_esc(table_part)}</b>'
                      + _html_code(query.get('expression', ''), 'm') + '</div>')
 
+    # Макеты листов
+    parts.append('<h2 id="mockups">Макеты листов</h2>')
+    parts.append(render_page_mockups_html(doc))
+
     # Отчёт
     parts.append('<h2 id="report">Отчёт: страницы и визуалы</h2>')
     rows = [[p.get('index', ''), _hr(p.get('name', '')), f'<code>{_esc(p.get("id", ""))}</code>',
              'Скрыт' if p.get('hidden') else 'Видим', p.get('visual_count', 0),
+             p.get('filter_count', 0),
              f"{p.get('width')} × {p.get('height')}" if p.get('width') is not None and p.get('height') is not None else '—']
             for p in doc.pages]
-    parts.append(_html_table(['№', 'Страница', 'ID', 'Видимость', 'Визуалов', 'Размеры'], rows))
+    parts.append(_html_table(['№', 'Страница', 'ID', 'Видимость', 'Визуалов', 'Фильтров', 'Размеры'], rows))
     for page in doc.pages:
         parts.append(f'<h3>{_esc(page.get("name", ""))}</h3>')
         visuals = [v for v in doc.visuals if v.get('page_id') == page.get('id')]
@@ -585,6 +755,33 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
                         for f in fields]
                 parts.append(_html_table(['Роль', 'Тип', 'Таблица', 'Поле', 'QueryRef'], rows))
             parts.append('</div>')
+
+    # Закладки
+    if doc.bookmarks:
+        parts.append('<h2 id="bookmarks">Закладки</h2>')
+        parts.append('<ul>' + ''.join(f'<li>{_esc(b)}</li>' for b in doc.bookmarks) + '</ul>')
+
+    # Роли и безопасность
+    if doc.roles:
+        parts.append('<h2 id="roles">Роли и безопасность (RLS)</h2>')
+        for role in doc.roles:
+            parts.append(f'<h3>{_esc(role.get("name", ""))}</h3>')
+            meta = []
+            if role.get('model_permission'):
+                meta.append(f"Разрешение модели: {role['model_permission']}")
+            if role.get('description'):
+                meta.append(str(role['description']))
+            if meta:
+                parts.append(f'<p class="muted">{_esc(" · ".join(meta))}</p>')
+            permissions = role.get('permissions') or []
+            if permissions:
+                rows = [[_hr(p.get('table', '') or '—'),
+                         _html_code(p.get('filter', ''), 'dax') if p.get('filter') else '—',
+                         _hr(p.get('metadata_permission', '') or '—')]
+                        for p in permissions]
+                parts.append(_html_table(['Таблица', 'Фильтр (DAX)', 'Доступ к метаданным'], rows))
+            else:
+                parts.append('<p class="muted">(ограничений по таблицам нет)</p>')
 
     # Lineage
     parts.append('<h2 id="lineage">Lineage (зависимости)</h2>')
@@ -637,10 +834,21 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
                       _hr(v.get('visual_type', '')), _hr(v.get('role', ''))] for v in visuals],
                 ))
 
-    nav = [('tables', 'Таблицы и столбцы'), ('measures', 'Меры'),
-           ('relationships', 'Связи'), ('sources', 'Источники данных'),
-           ('queries', 'Запросы и скрипты'), ('report', 'Отчёт'),
-           ('lineage', 'Lineage')]
+    nav = [('tables', 'Таблицы и столбцы')]
+    if doc.calculation_groups:
+        nav.append(('calcgroups', 'Группы вычислений'))
+    if any(t.get('is_field_parameter') for t in doc.tables):
+        nav.append(('fieldparams', 'Параметры полей'))
+    nav += [('measures', 'Меры'),
+            ('relationships', 'Связи'), ('diagram', 'Схема модели'),
+            ('sources', 'Источники данных'),
+            ('queries', 'Запросы и скрипты'), ('mockups', 'Макеты листов'),
+            ('report', 'Отчёт')]
+    if doc.bookmarks:
+        nav.append(('bookmarks', 'Закладки'))
+    if doc.roles:
+        nav.append(('roles', 'Роли и безопасность'))
+    nav.append(('lineage', 'Lineage'))
     if focus_info:
         nav.append(('focus', 'Фокус lineage'))
     nav_html = ''.join(f'<a href="#{anchor}">{_esc(title)}</a>'
@@ -652,7 +860,7 @@ def render_html(doc: PbitDocument, focus: str = '') -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Документация Power BI: {_esc(doc.name)}</title>
-<style>{_HTML_CSS}</style>
+<style>{_HTML_CSS}{VISUAL_CSS}</style>
 </head>
 <body>
 <div class="layout">

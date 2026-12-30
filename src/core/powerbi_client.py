@@ -341,8 +341,17 @@ class PowerBIClient:
             raise APIRequestError(f"Ошибка сети при экспорте отчёта {report_id}: {e}", status_code=None) from e
 
         if response.status_code != 200:
+            detail = (response.text or '').strip()[:300] or 'пустой ответ'
+            hint = ''
+            if response.status_code in (401, 403):
+                hint = (
+                    " Нужны права на экспорт PBIX: роль «Участник» или «Администратор» "
+                    "рабочей области и право Build на модель. Проверьте также настройку "
+                    "тенанта «Скачивание отчётов»."
+                )
             raise APIRequestError(
-                f"Ошибка {response.status_code} при экспорте отчёта {report_id}: {response.text[:300]}",
+                f"Ошибка {response.status_code} при экспорте отчёта {report_id}: "
+                f"{detail}.{hint}",
                 status_code=response.status_code
             )
 

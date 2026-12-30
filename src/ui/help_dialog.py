@@ -80,17 +80,25 @@ a {{ color: {pal.link}; }}
 HELP_CSS_DARK = _help_css("dark")
 HELP_CSS_LIGHT = _help_css("light")
 
-DEVELOPER_MODULES = """Технологии и библиотеки, на которых построен Power BI Dataset Monitor & Manager
+DEVELOPER_MODULES = [
+    ("PyQt5", "интерфейс: единое окно, вкладки, таблицы, KPI-карточки, SVG-иконки"),
+    ("requests", "запросы к Power BI REST API и PBIRS"),
+    ("msal", "вход в Power BI Service (Azure AD)"),
+    ("azure-identity", "вход через Azure CLI и учётные данные"),
+    ("python-dateutil", "разбор дат обновлений и расписаний"),
+    ("pbixray", "чтение бинарной модели из .pbix"),
+    ("pandas", "таблицы данных для pbixray"),
+    ("smtplib / email", "уведомления на Email"),
+    ("Telegram Bot API", "уведомления в Telegram"),
+    ("pytest / ruff", "проверки (по необходимости)"),
+]
 
-PyQt5            — интерфейс: единое окно, вкладки, таблицы, KPI-карточки, SVG-иконки
-requests         — запросы к Power BI REST API и PBIRS
-msal             — вход в Power BI Service (Azure AD)
-azure-identity   — вход через Azure CLI и учётные данные
-python-dateutil  — разбор дат обновлений и расписаний
-smtplib / email  — уведомления на Email
-Telegram Bot API — уведомления в Telegram
-pytest / ruff    — проверки (по необходимости)
-"""
+
+def _slugify(text: str) -> str:
+    """Якорь заголовка как на GitHub: строчные буквы, пробелы — дефис."""
+    plain = re.sub(r"[`*_~]", "", text.strip().lower())
+    plain = re.sub(r"[^\w\s-]", "", plain, flags=re.UNICODE)
+    return re.sub(r"\s+", "-", plain)
 
 
 def _inline_markdown(text: str) -> str:
@@ -189,8 +197,9 @@ def markdown_to_html(text: str) -> str:
             flush_paragraph()
             flush_list()
             level = min(len(stripped) - len(stripped.lstrip("#")), 3)
-            out.append(f"<h{level}>{_inline_markdown(stripped[level:].strip())}"
-                       f"</h{level}>")
+            heading = stripped[level:].strip()
+            out.append(f'<a name="{_slugify(heading)}"></a>'
+                       f"<h{level}>{_inline_markdown(heading)}</h{level}>")
             continue
         if stripped.startswith("- "):
             flush_paragraph()
@@ -388,11 +397,23 @@ class HelpDialog(QDialog):
         title.setObjectName("section_title")
         layout.addWidget(title)
 
-        self.developer_modules_text = QTextEdit()
-        self.developer_modules_text.setObjectName("help_text")
-        self.developer_modules_text.setReadOnly(True)
-        self.developer_modules_text.setFont(QFont("Cascadia Code", 10))
-        self.developer_modules_text.setLineWrapMode(QTextEdit.WidgetWidth)
-        self.developer_modules_text.setPlainText(DEVELOPER_MODULES)
+        self.developer_modules_text = self._create_browser()
+        self.developer_modules_text.setHtml(self._modules_html())
         layout.addWidget(self.developer_modules_text, 1)
         return page
+
+    def _modules_html(self) -> str:
+        """Таблица модулей: названия в одной колонке, описания — в другой."""
+        pal = tokens.palette(self._theme_id())
+        rows = "".join(
+            f'<tr><td style="color:{pal.accent}; padding: 3px 18px 3px 0; '
+            f'white-space: nowrap;">{html.escape(name)}</td>'
+            f'<td style="padding: 3px 0;">{html.escape(desc)}</td></tr>'
+            for name, desc in DEVELOPER_MODULES
+        )
+        return (
+            "<p>Технологии и библиотеки, на которых построен "
+            "Power BI Dataset Monitor &amp; Manager:</p>"
+            '<table cellspacing="0" cellpadding="0" width="100%">'
+            f"{rows}</table>"
+        )

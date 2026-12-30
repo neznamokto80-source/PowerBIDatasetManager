@@ -22,8 +22,8 @@ def main(argv=None) -> int:
                         help="Папка для результатов (по умолчанию — папка .pbit)")
     parser.add_argument("--focus", default="",
                         help="Фокус lineage: имя/ID меры, столбца или таблицы")
-    parser.add_argument("--formats", default="md,html",
-                        help="Форматы через запятую: md,html (по умолчанию md,html)")
+    parser.add_argument("--formats", default="html",
+                        help="Оставлено для совместимости: документация создаётся только в HTML")
     args = parser.parse_args(argv)
 
     path = args.file

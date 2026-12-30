@@ -43,6 +43,11 @@ class PbitDocument:
     stats: Dict[str, int] = field(default_factory=dict)
     lineages: Dict[str, Any] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)
+    roles: List[Dict[str, Any]] = field(default_factory=list)
+    calculation_groups: List[Dict[str, Any]] = field(default_factory=list)
+    bookmarks: List[str] = field(default_factory=list)
+    report_filter_count: int = 0
+    diagram: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -215,6 +220,75 @@ def _parse_model(root: Any, doc: PbitDocument) -> None:
         t_id = f"S{table_no}"
         t_hidden = bool(raw_table.get('isHidden', False))
         table_meta.append({'name': t_name, 'hidden': t_hidden, 'columns': set()})
+
+        hierarchies = []
+        for raw_h in raw_table.get('hierarchies') or []:
+            if not isinstance(raw_h, dict):
+                continue
+            h_name = _normalize_name(raw_h.get('name'))
+            if not h_name:
+                continue
+            levels = []
+            for raw_lvl in raw_h.get('levels') or []:
+                if isinstance(raw_lvl, dict):
+                    lvl_name = _normalize_name(raw_lvl.get('name'))
+                    if lvl_name:
+                        levels.append(lvl_name)
+            hierarchies.append({'name': h_name, 'levels': levels})
+
+        partitions = []
+        for part in raw_table.get('partitions') or []:
+            if not isinstance(part, dict):
+                continue
+            source = part.get('source') if isinstance(part.get('source'), dict) else {}
+            partitions.append({
+                'name': part.get('name') or '',
+                'mode': part.get('mode') or '',
+                'source_type': source.get('type') or '',
+                'expression': _text(source.get('expression')),
+            })
+        storage_mode = partitions[0]['mode'] if partitions else ''
+        if not storage_mode:
+            storage_mode = str(raw_table.get('mode') or '')
+
+        annotations: Dict[str, str] = {}
+        for ann in raw_table.get('annotations') or []:
+            if isinstance(ann, dict) and ann.get('name'):
+                annotations[str(ann['name'])] = str(ann.get('value') or '')
+        for prop in raw_table.get('extendedProperties') or []:
+            if isinstance(prop, dict) and prop.get('name'):
+                annotations.setdefault(str(prop['name']), str(prop.get('value') or ''))
+        is_field_parameter = (
+            annotations.get('PBI_ResultType') == 'FieldParameter'
+            or 'ParameterMetadata' in annotations
+        )
+
+        calc_group = raw_table.get('calculationGroup')
+        calc_items = []
+        if isinstance(calc_group, dict):
+            for item in calc_group.get('calculationItems') or []:
+                if not isinstance(item, dict):
+                    continue
+                fmt_def = item.get('formatStringDefinition')
+                fmt_expr = ''
+                if isinstance(fmt_def, dict):
+                    fmt_expr = _text(fmt_def.get('expression'))
+                elif isinstance(fmt_def, str):
+                    fmt_expr = fmt_def
+                calc_items.append({
+                    'name': _normalize_name(item.get('name')),
+                    'expression': _text(item.get('expression')),
+                    'ordinal': item.get('ordinal'),
+                    'description': item.get('description') or '',
+                    'format': fmt_expr,
+                })
+            doc.calculation_groups.append({
+                'table': t_name,
+                'precedence': calc_group.get('precedence'),
+                'description': raw_table.get('description') or '',
+                'items': calc_items,
+            })
+
         table_entry = {
             'id': t_id,
             'name': t_name,
@@ -222,7 +296,13 @@ def _parse_model(root: Any, doc: PbitDocument) -> None:
             'hidden': t_hidden,
             'column_count': 0,
             'measure_count': 0,
-            'hierarchy_count': len(raw_table.get('hierarchies') or []),
+            'hierarchy_count': len(hierarchies),
+            'hierarchies': hierarchies,
+            'partitions': partitions,
+            'partition_count': len(partitions),
+            'storage_mode': storage_mode,
+            'is_field_parameter': is_field_parameter,
+            'has_calculation_group': isinstance(calc_group, dict),
         }
         doc.tables.append(table_entry)
 
@@ -371,6 +451,26 @@ def _parse_model(root: Any, doc: PbitDocument) -> None:
                 'expression': expr,
                 'description': '',
             })
+
+    # Роли и безопасность (RLS)
+    for raw_role in model.get('roles') or []:
+        if not isinstance(raw_role, dict):
+            continue
+        permissions = []
+        for tp in raw_role.get('tablePermissions') or []:
+            if not isinstance(tp, dict):
+                continue
+            permissions.append({
+                'table': tp.get('name') or tp.get('table') or '',
+                'filter': _text(tp.get('filterExpression')),
+                'metadata_permission': tp.get('metadataPermission') or '',
+            })
+        doc.roles.append({
+            'name': raw_role.get('name') or '',
+            'description': raw_role.get('description') or '',
+            'model_permission': raw_role.get('modelPermission') or '',
+            'permissions': permissions,
+        })
 
     _build_lineage(doc)
 
@@ -536,6 +636,47 @@ def _extract_visual_title(config: Dict[str, Any], single_visual: Dict[str, Any])
     return ''
 
 
+def _parse_diagram(raw: Any) -> Dict[str, Any]:
+    """Разбирает DiagramLayout: координаты таблиц в окне «Модель»."""
+    if not isinstance(raw, dict):
+        return {}
+    diagrams = raw.get('diagrams')
+    diagram: Dict[str, Any] = {}
+    if isinstance(diagrams, list):
+        for item in diagrams:
+            if isinstance(item, dict):
+                diagram = item
+                break
+    elif isinstance(raw.get('nodes'), list):
+        diagram = raw
+    nodes = []
+    for node in diagram.get('nodes') or []:
+        if not isinstance(node, dict):
+            continue
+        location = node.get('location') if isinstance(node.get('location'), dict) else {}
+        size = node.get('size') if isinstance(node.get('size'), dict) else {}
+        table = str(node.get('nodeIndex') or node.get('name') or '').strip()
+        if not table:
+            continue
+        def _f(value: Any) -> float:
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                return 0.0
+        nodes.append({
+            'table': table,
+            'x': _f(location.get('x')),
+            'y': _f(location.get('y')),
+            'width': _f(size.get('width')),
+            'height': _f(size.get('height')),
+            'z': int(_f(node.get('zIndex'))),
+        })
+    return {
+        'name': str(diagram.get('name') or ''),
+        'nodes': nodes,
+    }
+
+
 def _parse_layout(layout: Any, doc: PbitDocument) -> None:
     if not isinstance(layout, dict):
         doc.warnings.append("Layout не является JSON-объектом")
@@ -544,6 +685,32 @@ def _parse_layout(layout: Any, doc: PbitDocument) -> None:
     column_lookup = {}
     for c in doc.columns:
         column_lookup.setdefault(c['name'].casefold(), []).append(c)
+
+    raw_report_filters = layout.get('filters')
+    if isinstance(raw_report_filters, str):
+        try:
+            raw_report_filters = json.loads(raw_report_filters)
+        except Exception:
+            raw_report_filters = None
+    doc.report_filter_count = (
+        len(raw_report_filters) if isinstance(raw_report_filters, list) else 0
+    )
+    raw_bookmarks = layout.get('bookmarks')
+    if isinstance(raw_bookmarks, str):
+        try:
+            raw_bookmarks = json.loads(raw_bookmarks)
+        except Exception:
+            raw_bookmarks = None
+    if isinstance(raw_bookmarks, dict):
+        raw_bookmarks = raw_bookmarks.get('bookmarks') or raw_bookmarks.get('items') or []
+    doc.bookmarks = []
+    for item in raw_bookmarks or []:
+        if isinstance(item, str):
+            doc.bookmarks.append(item)
+        elif isinstance(item, dict):
+            b_name = item.get('displayName') or item.get('name') or item.get('title')
+            if b_name:
+                doc.bookmarks.append(str(b_name))
 
     def split_query_ref(qref: str):
         qref = str(qref or '').strip()
@@ -567,8 +734,15 @@ def _parse_layout(layout: Any, doc: PbitDocument) -> None:
         page_id = str(section.get('name') or f"page{page_idx}")
         width = section.get('width')
         height = section.get('height')
-        hidden = bool(section.get('visibility') == 1 or section.get('displayOption') == 1)
+        hidden = bool(section.get('visibility') == 1)
         containers = section.get('visualContainers') or []
+        page_filters = section.get('filters')
+        if isinstance(page_filters, str):
+            try:
+                page_filters = json.loads(page_filters)
+            except Exception:
+                page_filters = None
+        page_filter_count = len(page_filters) if isinstance(page_filters, list) else 0
         doc.pages.append({
             'index': page_idx,
             'name': page_name,
@@ -577,6 +751,7 @@ def _parse_layout(layout: Any, doc: PbitDocument) -> None:
             'width': width,
             'height': height,
             'visual_count': len(containers),
+            'filter_count': page_filter_count,
         })
         for vc_idx, vc in enumerate(containers, 1):
             if not isinstance(vc, dict):
@@ -686,6 +861,8 @@ def _parse_layout(layout: Any, doc: PbitDocument) -> None:
                 'fields': fields,
                 'filter_count': filter_count,
                 'text': text_content,
+                'hidden': bool(vc.get('isHidden') or single.get('isHidden')
+                               or config.get('isHidden')),
             })
 
     # Использование мер и столбцов в визуалах
@@ -751,10 +928,12 @@ def parse_pbit(path: str) -> PbitDocument:
         layout_data, layout_member = _read_member_json(zf, 'Layout')
         if layout_data is None:
             doc.warnings.append("В шаблоне не найден Layout (макет отчёта)")
+        diagram_data, _ = _read_member_json(zf, 'DiagramLayout')
 
     _parse_model(model_data, doc)
     if layout_data is not None:
         _parse_layout(layout_data, doc)
+    doc.diagram = _parse_diagram(diagram_data)
 
     doc.stats = {
         'tables': len(doc.tables),
@@ -765,26 +944,230 @@ def parse_pbit(path: str) -> PbitDocument:
         'queries': len(doc.queries),
         'pages': len(doc.pages),
         'visuals': len(doc.visuals),
+        'roles': len(doc.roles),
+        'calculation_groups': len(doc.calculation_groups),
+        'bookmarks': len(doc.bookmarks),
     }
     return doc
 
 
+_TYPE_LABELS = {
+    'int64': 'Целое число',
+    'double': 'Десятичное число',
+    'string': 'Строка',
+    'dateTime': 'Дата/время',
+    'boolean': 'Логическое',
+    'currency': 'Денежный',
+    'binary': 'Двоичный',
+}
+
+
+def _frame_records(frame: Any) -> List[Dict[str, Any]]:
+    """DataFrame (или None) в список словарей."""
+    if frame is None:
+        return []
+    try:
+        if getattr(frame, 'empty', False):
+            return []
+        return list(frame.to_dict('records'))
+    except (AttributeError, TypeError, ValueError):
+        return []
+
+
+def _parse_model_with_pbixray(path: str, doc: PbitDocument) -> bool:
+    """Читает бинарный DataModel через необязательный пакет pbixray.
+
+    Возвращает True, если модель прочитана. Если пакета нет или чтение
+    не удалось — добавляет предупреждение и возвращает False.
+    """
+    try:
+        from pbixray import PBIXRay
+    except ImportError:
+        doc.warnings.append(
+            "Бинарный DataModel присутствует, JSON DataModelSchema отсутствует. "
+            "Документация строится по Layout без модели: установите pbixray "
+            "(pip install pbixray) для чтения модели."
+        )
+        return False
+    try:
+        reader = PBIXRay(path)
+    except Exception as exc:
+        doc.warnings.append(f"Не удалось открыть модель PBIX через pbixray: {exc}")
+        return False
+    try:
+        schema_rows = _frame_records(getattr(reader, 'schema', None))
+        measures_rows = _frame_records(getattr(reader, 'dax_measures', None))
+        dax_columns_rows = _frame_records(getattr(reader, 'dax_columns', None))
+        dax_tables_rows = _frame_records(getattr(reader, 'dax_tables', None))
+        rel_rows = _frame_records(getattr(reader, 'relationships', None))
+        query_rows = _frame_records(getattr(reader, 'power_query', None))
+        try:
+            rls_rows = _frame_records(getattr(reader, 'rls', None))
+        except Exception:
+            rls_rows = []
+    finally:
+        try:
+            reader.close()
+        except Exception:
+            pass
+
+    dax_columns: Dict[tuple, str] = {}
+    for row in dax_columns_rows:
+        table = _normalize_name(row.get('TableName'))
+        col = _normalize_name(row.get('Name') or row.get('ColumnName'))
+        if table and col:
+            dax_columns[(table.casefold(), col.casefold())] = _text(row.get('Expression'))
+
+    tables_by_name: Dict[str, Dict[str, Any]] = {}
+
+    def ensure_table(name: str) -> Dict[str, Any]:
+        key = name.casefold()
+        entry = tables_by_name.get(key)
+        if entry is None:
+            entry = {
+                'id': f"S{len(doc.tables) + 1}",
+                'name': name,
+                'description': '',
+                'hidden': False,
+                'column_count': 0,
+                'measure_count': 0,
+                'hierarchy_count': 0,
+            }
+            doc.tables.append(entry)
+            tables_by_name[key] = entry
+        return entry
+
+    column_no = 0
+    for row in schema_rows:
+        t_name = _normalize_name(row.get('TableName'))
+        c_name = _normalize_name(row.get('ColumnName'))
+        if not t_name or not c_name or _is_system_table(t_name):
+            continue
+        table_entry = ensure_table(t_name)
+        data_type = str(row.get('PandasDataType') or row.get('DataType') or '')
+        expr = dax_columns.get((t_name.casefold(), c_name.casefold()), '')
+        column_no += 1
+        doc.columns.append({
+            'id': f"A{column_no}",
+            'table': table_entry['name'],
+            'table_id': table_entry['id'],
+            'name': c_name,
+            'data_type': data_type,
+            'type': 'calculated' if expr else 'data',
+            'value_type': ('Вычисляемый столбец' if expr
+                           else _TYPE_LABELS.get(data_type, data_type or 'data')),
+            'description': '',
+            'hidden': False,
+            'format': '',
+            'display_folder': '',
+            'source_column': '',
+            'sort_by': '',
+            'data_category': '',
+            'expression': expr,
+            'dependencies': [],
+        })
+        table_entry['column_count'] += 1
+
+    measure_no = 0
+    for row in measures_rows:
+        m_name = _normalize_name(row.get('Name'))
+        if not m_name:
+            continue
+        t_name = _normalize_name(row.get('TableName')) or 'Меры'
+        table_entry = ensure_table(t_name)
+        measure_no += 1
+        doc.measures.append({
+            'id': f"M{measure_no}",
+            'table': table_entry['name'],
+            'table_id': table_entry['id'],
+            'name': m_name,
+            'description': row.get('Description') or '',
+            'hidden': False,
+            'dax': _text(row.get('Expression')),
+            'format': str(row.get('FormatString') or ''),
+            'display_folder': str(row.get('DisplayFolder') or ''),
+            'dependencies': [],
+        })
+        table_entry['measure_count'] += 1
+
+    for row in query_rows:
+        t_name = _normalize_name(row.get('TableName'))
+        expr = _text(row.get('Expression'))
+        if not t_name or not expr:
+            continue
+        doc.queries.append({
+            'table': t_name,
+            'partition': '',
+            'name': t_name,
+            'kind': 'm',
+            'mode': '',
+            'expression': expr,
+            'description': '',
+        })
+    for row in dax_tables_rows:
+        t_name = _normalize_name(row.get('TableName'))
+        expr = _text(row.get('Expression'))
+        if not t_name or not expr:
+            continue
+        ensure_table(t_name)
+        doc.queries.append({
+            'table': t_name,
+            'partition': '',
+            'name': t_name,
+            'kind': 'calculated',
+            'mode': '',
+            'expression': expr,
+            'description': '',
+        })
+
+    for idx, row in enumerate(rel_rows, 1):
+        doc.relationships.append({
+            'id': f"R{idx}",
+            'name': f"Связь {idx}",
+            'from_table': str(row.get('FromTableName') or ''),
+            'from_column': str(row.get('FromColumnName') or ''),
+            'to_table': str(row.get('ToTableName') or ''),
+            'to_column': str(row.get('ToColumnName') or ''),
+            'active': bool(row.get('IsActive', True)),
+            'cardinality': str(row.get('Cardinality') or ''),
+            'to_cardinality': '',
+            'cross_filter': str(row.get('CrossFilteringBehavior') or ''),
+        })
+
+    roles_by_name: Dict[str, Dict[str, Any]] = {}
+    for row in rls_rows:
+        role_name = str(row.get('RoleName') or '')
+        if not role_name:
+            continue
+        role = roles_by_name.setdefault(role_name, {
+            'name': role_name,
+            'description': row.get('RoleDescription') or '',
+            'model_permission': '',
+            'permissions': [],
+        })
+        table_name = str(row.get('TableName') or '')
+        if table_name:
+            role['permissions'].append({
+                'table': table_name,
+                'filter': _text(row.get('FilterExpression')),
+                'metadata_permission': str(row.get('MetadataPermission') or ''),
+            })
+    doc.roles = list(roles_by_name.values())
+
+    _build_lineage(doc)
+    return True
+
+
 def parse_pbix(path: str) -> PbitDocument:
-    """Читает файл .pbix и возвращает PbitDocument (вариант 1, чистый Python).
-    
+    """Читает файл .pbix и возвращает PbitDocument.
+
     Читает ZIP-архив PBIX:
-    - Layout.json ( всегда доступен как JSON) — структура отчёта
-    - DataModelSchema.json (если есть в PBIX как JSON) — модельные данные
-    - Бинарный DataModel не читается (требует распаковки XPress9/A и pbi-tools)
-    
-    Если DataModelSchema.json отсутствует, документация строится только по Layout
-    (визуалы, страницы, поля), без модельных данных (таблицы, меры, столбцы).
-    
-    Args:
-        path: путь к файлу .pbix
-        
-    Returns:
-        PbitDocument с распарсенным содержимым
+    - Layout.json — структура отчёта;
+    - DataModelSchema.json — модель, если она есть как JSON;
+    - бинарный DataModel — через pbixray, если пакет установлен.
+
+    Если модель прочитать не удалось, документация строится только по Layout
+    (визуалы, страницы, поля), без таблиц и мер.
     """
     doc = PbitDocument(source_path=path, generated_at=datetime.now().strftime('%d.%m.%Y %H:%M:%S'))
     try:
@@ -795,37 +1178,35 @@ def parse_pbix(path: str) -> PbitDocument:
         raise PbitParseError(
             "Файл повреждён или не является отчётом Power BI (.pbix)"
         ) from exc
-    
+
     with zf:
         members = _member_names(zf)
-        
+        doc.file_kind = 'pbix'
+
         # Извлекаем DataModelSchema.json если есть (не бинарный)
         model_data, _ = _read_member_json(zf, 'DataModelSchema')
         if model_data is None and 'datamodel' not in members:
             raise PbitParseError(
                 "В архиве не найден DataModelSchema — это не .pbix"
             )
-        
+
         # Извлекаем Layout.json
         layout_data, _ = _read_member_json(zf, 'Layout')
         if layout_data is None:
             doc.warnings.append("В отчёте не найден Layout (макет отчёта)")
-        
+        diagram_data, _ = _read_member_json(zf, 'DiagramLayout')
+
         # Парсим модель если есть
         if model_data is not None:
             _parse_model(model_data, doc)
         elif 'datamodel' in members:
-            # Бинарный DataModel есть, но JSON-модели нет — предупреждение
-            doc.warnings.append(
-                "Бинарный DataModel присутствует, но JSON DataModelSchema отсутствует. "
-                "Документация строится по Layout (визуалы, страницы) без модельных данных. "
-                "Для полного разбора модели используйте pbi-tools для конвертации в .pbit."
-            )
-        
+            _parse_model_with_pbixray(path, doc)
+
         # Парсим Layout если есть
         if layout_data is not None:
             _parse_layout(layout_data, doc)
-    
+        doc.diagram = _parse_diagram(diagram_data)
+
     # Статистика
     doc.stats = {
         'tables': len(doc.tables),
@@ -836,6 +1217,9 @@ def parse_pbix(path: str) -> PbitDocument:
         'queries': len(doc.queries),
         'pages': len(doc.pages),
         'visuals': len(doc.visuals),
+        'roles': len(doc.roles),
+        'calculation_groups': len(doc.calculation_groups),
+        'bookmarks': len(doc.bookmarks),
     }
     
     return doc

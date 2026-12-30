@@ -27,6 +27,8 @@ class DependencyManager:
         ("python-dateutil", "dateutil"),
         ("PyQt5", "PyQt5"),
         ("requests_ntlm", "requests_ntlm"),
+        ("pbixray", "pbixray"),
+        ("pandas", "pandas"),
     ]
     
     @classmethod
