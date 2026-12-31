@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (
 )
 
 from src.docgen import PbitParseError, generate_documentation
+from src.utils.background import run_in_background
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -186,37 +187,37 @@ class PbitDocumentationDialog(QDialog):
         self.generate_btn.setEnabled(False)
         self.open_folder_btn.setEnabled(False)
         self.open_html_btn.setEnabled(False)
-        try:
-            result = generate_documentation(path, output_dir=output_dir,
-                                            formats=("html",))
-        except PbitParseError as error:
+
+        def task():
+            return generate_documentation(path, output_dir=output_dir, formats=("html",))
+
+        def done(result):
             self.progress.setVisible(False)
+            self.generated = result
+            self.output_dir = result.get('output_dir', output_dir)
+            self.html_path = result.get('html_path', '')
+            self._append_log('')
+            self._append_log(result.get('summary', 'Документация создана'))
+            for warning in result.get('warnings') or []:
+                self._append_log(f"Предупреждение: {warning}")
+            for file_path in result.get('files') or []:
+                self._append_log(f"Файл: {file_path}")
+            self._append_log('')
+            self._append_log("Готово. Откройте HTML в браузере или папку с файлами.")
+            self.open_folder_btn.setEnabled(bool(self.output_dir))
+            self.open_html_btn.setEnabled(
+                bool(self.html_path and os.path.isfile(self.html_path))
+            )
             self._update_buttons()
-            self._append_log(f"Ошибка: {error}")
-            QMessageBox.warning(self, "Документация из PBIT", str(error))
-            return
-        except Exception as error:  # noqa: BLE001
+
+        def fail(error):
             self.progress.setVisible(False)
             self._update_buttons()
             self._append_log(f"Ошибка генерации: {error}")
             QMessageBox.warning(self, "Документация из PBIT",
                                 f"Не удалось создать документацию:\n{error}")
-            return
-        self.progress.setVisible(False)
-        self.generated = result
-        self.output_dir = result.get('output_dir', output_dir)
-        self.html_path = result.get('html_path', '')
-        self._append_log('')
-        self._append_log(result.get('summary', 'Документация создана'))
-        for warning in result.get('warnings') or []:
-            self._append_log(f"Предупреждение: {warning}")
-        for file_path in result.get('files') or []:
-            self._append_log(f"Файл: {file_path}")
-        self._append_log('')
-        self._append_log("Готово. Откройте HTML в браузере или папку с файлами.")
-        self.open_folder_btn.setEnabled(bool(self.output_dir))
-        self.open_html_btn.setEnabled(bool(self.html_path and os.path.isfile(self.html_path)))
-        self._update_buttons()
+
+        run_in_background(self, task, done, fail)
 
     def _open_folder(self):
         if self.output_dir:

@@ -20,6 +20,7 @@ from src.operations.base_operations import BaseOperations
 from src.utils.pbirs_data_enricher import enrich_reports_list, extract_data_sources_for_table
 from src.utils.pbirs_formatter import format_datetime
 from src.utils.pbix_to_pbit import PbixToPbitError, convert_pbix_to_pbit
+from src.utils.background import run_in_background
 from src.docgen import PbitParseError, generate_documentation
 
 logger = logging.getLogger(__name__)
@@ -733,11 +734,7 @@ class PBIRSOperations(BaseOperations):
                     errors.append(f"{name}: {e}")
                     self.main_window.log_message(f"✗ '{name}': ошибка запуска: {e}")
             if report_started:
-                watched.append({
-                    'mode': 'server',
-                    'id': report.get('Id'),
-                    'name': name,
-                })
+                watched.append({'id': report.get('Id'), 'name': name})
 
         summary = f"Запущено планов: {started} для {len(reports)} отчётов."
         if skipped:
@@ -745,7 +742,7 @@ class PBIRSOperations(BaseOperations):
         if errors:
             summary += f" Ошибок: {len(errors)}."
         self.main_window.log_message(summary)
-        if watched and hasattr(self.main_window, 'start_refresh_watch'):
+        if watched:
             self.main_window.start_refresh_watch(watched)
         if errors:
             QMessageBox.warning(self.main_window, "Обновление отмеченных", summary + "\n" + "\n".join(errors))
@@ -807,67 +804,87 @@ class PBIRSOperations(BaseOperations):
         if not directory:
             return
 
-        saved = 0
-        errors = []
-        notes = []
-        used_names = set()
-        for report in reports:
-            name = report.get('Name', 'Без имени') or 'report'
-            report_type = PowerBIReportServerClient.normalize_report_type(
-                report.get('ReportType', 'PowerBIReports')
-            )
-            if as_pbit and report_type != 'PowerBIReports':
-                notes.append(f"{name}: шаблон .pbit только для PBIX (.rdl пропущен)")
-                continue
-            if as_pbit:
-                extension = '.pbit'
-            elif report_type == 'PowerBIReports':
-                extension = '.pbix'
-            else:
-                extension = '.rdl'
-            safe_name = _safe_filename(name)
-            base_name = f"{safe_name}{extension}"
-            file_name = base_name
-            counter = 1
-            while file_name.lower() in used_names or os.path.exists(os.path.join(directory, file_name)):
-                file_name = f"{safe_name}_{counter}{extension}"
-                counter += 1
-            used_names.add(file_name.lower())
-            target = os.path.join(directory, file_name)
-            try:
-                content = client.download_report_content(report.get('Id', ''), report_type)
-                if as_pbit:
-                    self._save_content_as_pbit(content, target)
-                    saved += 1
-                    self.main_window.log_message(f"✓ Шаблон '{name}' сохранён: {target}")
-                else:
-                    with open(target, 'wb') as f:
-                        f.write(content)
-                    saved += 1
-                    self.main_window.log_message(
-                        f"✓ '{name}' скачан: {target} ({len(content)} байт)"
-                    )
-            except Exception as e:
-                errors.append(f"{name}: {e}")
-                self.main_window.log_message(f"✗ Ошибка скачивания '{name}': {e}")
+        reports_list = list(reports)
 
-        what = "шаблонов PBIT" if as_pbit else "отчётов"
-        summary = f"Скачано {what}: {saved} из {len(reports)} в {directory}"
-        if errors:
-            summary += f". Ошибок: {len(errors)}"
-        self.main_window.log_message(summary)
-        if hasattr(self.main_window, 'show_toast'):
-            self.main_window.show_toast(summary, "success" if not errors else "error")
-        details = errors + notes
-        title = "Скачивание шаблонов PBIT" if as_pbit else "Скачивание отмеченных"
-        if details:
-            QMessageBox.warning(self.main_window, title, summary + "\n" + "\n".join(details))
-        else:
-            QMessageBox.information(self.main_window, title, summary)
+        def task():
+            saved = 0
+            errors = []
+            notes = []
+            logs = []
+            used_names = set()
+            for report in reports_list:
+                name = report.get('Name', 'Без имени') or 'report'
+                report_type = PowerBIReportServerClient.normalize_report_type(
+                    report.get('ReportType', 'PowerBIReports')
+                )
+                if as_pbit and report_type != 'PowerBIReports':
+                    notes.append(f"{name}: шаблон .pbit только для PBIX (.rdl пропущен)")
+                    continue
+                if as_pbit:
+                    extension = '.pbit'
+                elif report_type == 'PowerBIReports':
+                    extension = '.pbix'
+                else:
+                    extension = '.rdl'
+                safe_name = _safe_filename(name)
+                base_name = f"{safe_name}{extension}"
+                file_name = base_name
+                counter = 1
+                while file_name.lower() in used_names or os.path.exists(
+                        os.path.join(directory, file_name)):
+                    file_name = f"{safe_name}_{counter}{extension}"
+                    counter += 1
+                used_names.add(file_name.lower())
+                target = os.path.join(directory, file_name)
+                try:
+                    content = client.download_report_content(report.get('Id', ''), report_type)
+                    if as_pbit:
+                        self._save_content_as_pbit(content, target)
+                        saved += 1
+                        logs.append(f"✓ Шаблон '{name}' сохранён: {target}")
+                    else:
+                        with open(target, 'wb') as f:
+                            f.write(content)
+                        saved += 1
+                        logs.append(f"✓ '{name}' скачан: {target} ({len(content)} байт)")
+                except Exception as e:
+                    errors.append(f"{name}: {e}")
+                    logs.append(f"✗ Ошибка скачивания '{name}': {e}")
+            return saved, errors, notes, logs
+
+        def done(result):
+            saved, errors, notes, logs = result
+            if hasattr(self.main_window, 'set_busy'):
+                self.main_window.set_busy(False)
+            for line in logs:
+                self.main_window.log_message(line)
+            what = "шаблонов PBIT" if as_pbit else "отчётов"
+            summary = f"Скачано {what}: {saved} из {len(reports_list)} в {directory}"
+            if errors:
+                summary += f". Ошибок: {len(errors)}"
+            self.main_window.log_message(summary)
+            if hasattr(self.main_window, 'show_toast'):
+                self.main_window.show_toast(summary, "success" if not errors else "error")
+            details = errors + notes
+            title = "Скачивание шаблонов PBIT" if as_pbit else "Скачивание отмеченных"
+            if details:
+                QMessageBox.warning(self.main_window, title, summary + "\n" + "\n".join(details))
+            else:
+                QMessageBox.information(self.main_window, title, summary)
+
+        def fail(error):
+            if hasattr(self.main_window, 'set_busy'):
+                self.main_window.set_busy(False)
+            self.main_window.log_message(f"✗ Ошибка скачивания: {error}")
+            QMessageBox.warning(self.main_window, "Скачивание",
+                                f"Не удалось скачать отчёты:\n{error}")
+
+        if hasattr(self.main_window, 'set_busy'):
+            self.main_window.set_busy(True)
+        run_in_background(self.main_window, task, done, fail)
 
     def download_cloud_reports_batch(self, datasets, as_pbit: bool = False):
-        """Скачивает .pbix (или шаблон .pbit) для отчётов Power BI Service,
-        связанных с выбранными датасетами."""
+        """Скачивает .pbix (или шаблон .pbit) для отчётов облака в фоне."""
         if not datasets:
             self.main_window.log_message("Не выбраны датасеты для скачивания PBIX")
             return
@@ -882,15 +899,18 @@ class PBIRSOperations(BaseOperations):
             return
 
         extension = '.pbit' if as_pbit else '.pbix'
-        saved = 0
-        errors = []
-        notes = []
-        used_names = set()
-        self.main_window.set_busy(True) if hasattr(self.main_window, 'set_busy') else None
-        try:
-            for ds in datasets:
+        datasets_list = list(datasets)
+        default_workspace = self.main_window.current_workspace
+
+        def task():
+            saved = 0
+            errors = []
+            notes = []
+            logs = []
+            used_names = set()
+            for ds in datasets_list:
                 ds_name = ds.get('name', 'Без имени') or 'dataset'
-                ws_id = ds.get('workspaceId') or ds.get('workspace_id') or self.main_window.current_workspace
+                ws_id = ds.get('workspaceId') or ds.get('workspace_id') or default_workspace
                 ds_id = ds.get('id') or ds.get('datasetId')
                 if not ws_id or not ds_id:
                     errors.append(f"{ds_name}: нет ID рабочей области или датасета")
@@ -899,12 +919,12 @@ class PBIRSOperations(BaseOperations):
                     reports = client.get_reports_in_workspace(ws_id)
                 except Exception as e:
                     errors.append(f"{ds_name}: не удалось получить отчёты ({e})")
-                    self.main_window.log_message(f"✗ '{ds_name}': не удалось получить отчёты — {e}")
+                    logs.append(f"✗ '{ds_name}': не удалось получить отчёты — {e}")
                     continue
                 bound = [r for r in reports if r.get('datasetId') == ds_id]
                 if not bound:
                     notes.append(f"{ds_name}: отчёт не найден (только модель данных) — PBIX недоступен")
-                    self.main_window.log_message(
+                    logs.append(
                         f"⚠ '{ds_name}': PBIX не скачан — в рабочей области нет отчёта на этом датасете"
                     )
                     continue
@@ -914,7 +934,8 @@ class PBIRSOperations(BaseOperations):
                     safe_name = _safe_filename(rep_name)
                     file_name = f"{safe_name}{extension}"
                     counter = 1
-                    while file_name.lower() in used_names or os.path.exists(os.path.join(directory, file_name)):
+                    while file_name.lower() in used_names or os.path.exists(
+                            os.path.join(directory, file_name)):
                         file_name = f"{safe_name}_{counter}{extension}"
                         counter += 1
                     used_names.add(file_name.lower())
@@ -924,32 +945,47 @@ class PBIRSOperations(BaseOperations):
                         if as_pbit:
                             self._save_content_as_pbit(content, target)
                             saved += 1
-                            self.main_window.log_message(f"✓ Шаблон '{rep_name}' сохранён: {target}")
+                            logs.append(f"✓ Шаблон '{rep_name}' сохранён: {target}")
                         else:
                             with open(target, 'wb') as f:
                                 f.write(content)
                             saved += 1
-                            self.main_window.log_message(f"✓ '{rep_name}' скачан: {target} ({len(content)} байт)")
+                            logs.append(f"✓ '{rep_name}' скачан: {target} ({len(content)} байт)")
                     except Exception as e:
                         errors.append(f"{rep_name}: {e}")
-                        self.main_window.log_message(f"✗ Ошибка скачивания PBIX '{rep_name}': {e}")
-        finally:
+                        logs.append(f"✗ Ошибка скачивания PBIX '{rep_name}': {e}")
+            return saved, errors, notes, logs
+
+        def done(result):
+            saved, errors, notes, logs = result
             if hasattr(self.main_window, 'set_busy'):
                 self.main_window.set_busy(False)
+            for line in logs:
+                self.main_window.log_message(line)
+            what = "шаблонов PBIT" if as_pbit else "PBIX"
+            summary = f"Скачано {what}: {saved} в {directory}"
+            if errors:
+                summary += f". Ошибок: {len(errors)}"
+            self.main_window.log_message(summary)
+            if hasattr(self.main_window, 'show_toast'):
+                self.main_window.show_toast(summary, "success" if saved and not errors else "error")
+            details = errors + notes
+            title = "Шаблоны PBIT из облака" if as_pbit else "Скачивание PBIX из облака"
+            if details:
+                QMessageBox.warning(self.main_window, title, summary + "\n" + "\n".join(details))
+            else:
+                QMessageBox.information(self.main_window, title, summary)
 
-        what = "шаблонов PBIT" if as_pbit else "PBIX"
-        summary = f"Скачано {what}: {saved} в {directory}"
-        if errors:
-            summary += f". Ошибок: {len(errors)}"
-        self.main_window.log_message(summary)
-        if hasattr(self.main_window, 'show_toast'):
-            self.main_window.show_toast(summary, "success" if saved and not errors else "error")
-        details = errors + notes
-        title = "Шаблоны PBIT из облака" if as_pbit else "Скачивание PBIX из облака"
-        if details:
-            QMessageBox.warning(self.main_window, title, summary + "\n" + "\n".join(details))
-        else:
-            QMessageBox.information(self.main_window, title, summary)
+        def fail(error):
+            if hasattr(self.main_window, 'set_busy'):
+                self.main_window.set_busy(False)
+            self.main_window.log_message(f"✗ Ошибка скачивания PBIX: {error}")
+            QMessageBox.warning(self.main_window, "Скачивание PBIX",
+                                f"Не удалось скачать PBIX:\n{error}")
+
+        if hasattr(self.main_window, 'set_busy'):
+            self.main_window.set_busy(True)
+        run_in_background(self.main_window, task, done, fail)
 
     def create_reports_documentation_batch(self, reports):
         """Пакетно создаёт документацию для отмеченных отчётов PBIRS."""

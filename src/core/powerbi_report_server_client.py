@@ -13,6 +13,8 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List, Union
 from urllib.parse import urljoin
 
+from src.utils.http_retry import request_with_retry
+
 logger = logging.getLogger(__name__)
 
 
@@ -158,14 +160,10 @@ class PowerBIReportServerClient:
         logger.debug(f"Заголовки запроса: {headers}")
         
         try:
-            response = self.session.request(
-                method,
-                url,
-                auth=self.auth,
-                json=data,
-                params=params,
-                timeout=timeout,
-                headers=headers
+            response = request_with_retry(
+                self.session, method, url,
+                auth=self.auth, json=data, params=params,
+                timeout=timeout, headers=headers,
             )
         except requests.exceptions.RequestException as e:
             raise APIRequestError(f"Ошибка сети при запросе к {url}: {e}", status_code=None) from e

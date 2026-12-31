@@ -35,6 +35,7 @@ from src.operations.ui_operations import UIOperations
 from src.operations.data_filtering_ops import DataFilteringOperations
 from src.operations.refresh_operations import RefreshOperations, ProgressManager
 from src.operations.pbirs_operations import PBIRSOperations
+from src.operations.refresh_watch import RefreshWatchMixin
 from src.utils.log_handler import QTextEditLogHandler
 from src.utils.pbirs_data_enricher import enrich_reports_list, enrich_report_data
 from src.utils.pbirs_formatter import format_report_details
@@ -42,7 +43,7 @@ from src.utils.pbirs_formatter import format_report_details
 logger = logging.getLogger(__name__)
 
 
-class PowerBIMonitorUI(QMainWindow):
+class PowerBIMonitorUI(RefreshWatchMixin, QMainWindow):
     """Главное окно приложения мониторинга Power BI."""
     
     # Сигналы для межпоточного взаимодействия (если понадобится)
@@ -61,10 +62,7 @@ class PowerBIMonitorUI(QMainWindow):
         self.workspaces = []
         self.datasets = []
         self.auto_refresh_enabled = False  # Флаг автообновления
-        self._refresh_watch_active = False
-        self._refresh_watch_auto_started = False
-        self._refresh_watch_items = []
-        self._refresh_watch_completed = []
+        self._init_refresh_watch()
         # Текущая тема интерфейса (имя темы; по умолчанию — тёмная Catppuccin Mocha)
         self.current_theme = list(THEMES.keys())[0]
         self.current_mode = None  # 'service' или 'server'
@@ -164,10 +162,12 @@ class PowerBIMonitorUI(QMainWindow):
         # Сбрасываем UI в состояние "не подключено"
         self.update_ui_for_disconnected_state()
         
-        # Останавливаем таймер автообновления, если запущен
+        # Останавливаем таймер автообновления и сбрасываем наблюдение за обновлением
         if self.update_timer.isActive():
             self.update_timer.stop()
             self.log_message("Таймер автообновления остановлен при переключении режима.")
+        self.auto_refresh_enabled = False
+        self.cancel_refresh_watch()
         
         # Сбрасываем клиент и менеджер (они будут созданы заново при инициализации)
         self.client = None
@@ -189,6 +189,7 @@ class PowerBIMonitorUI(QMainWindow):
         
         # Обновляем видимость вкладок
         self.update_tabs_visibility()
+        self.update_workflow_step()
         
         self.log_message(f"Режим переключен на {target_mode}. Готов к подключению.")
     
@@ -983,115 +984,6 @@ class PowerBIMonitorUI(QMainWindow):
         if hasattr(self, 'ui_components') and hasattr(self.ui_components, 'panels'):
             self.ui_components.panels._set_pbirs_filters_visible(visible)
     
-    def start_refresh_watch(self, items):
-        """Запускает наблюдение за обновлением отчётов/датасетов.
-
-        items: список словарей {'mode': 'service'/'server', 'id': ..., 'name': ...}
-        """
-        if not items:
-            return
-        if not getattr(self, 'auto_refresh_on_refresh_enabled', True):
-            # наблюдение за результатом всё равно можно вести, но автообновление не включаем
-            pass
-        if not hasattr(self, '_refresh_watch_items'):
-            self._refresh_watch_items = []
-        existing = {(w.get('mode'), w.get('id')) for w in self._refresh_watch_items}
-        for it in items:
-            key = (it.get('mode'), it.get('id'))
-            if key not in existing:
-                self._refresh_watch_items.append({
-                    'mode': it.get('mode'),
-                    'id': it.get('id'),
-                    'name': it.get('name') or it.get('id'),
-                })
-                existing.add(key)
-        self._refresh_watch_active = True
-        if not hasattr(self, '_refresh_watch_completed'):
-            self._refresh_watch_completed = []
-
-        # Автоматически включаем автообновление (30 сек), если настройка включена
-        if getattr(self, 'auto_refresh_on_refresh_enabled', True):
-            if not getattr(self, 'auto_refresh_enabled', False):
-                try:
-                    self.update_timer.start(30000)
-                    self.auto_refresh_enabled = True
-                    self._refresh_watch_auto_started = True
-                    if hasattr(self, 'start_monitor_btn'):
-                        self.start_monitor_btn.setEnabled(False)
-                    if hasattr(self, 'stop_monitor_btn'):
-                        self.stop_monitor_btn.setEnabled(True)
-                except Exception as e:
-                    logger.error("Не удалось запустить автообновление: %s", e)
-
-    def _check_refresh_watch_completion(self):
-        """Проверяет, завершились ли все отслеживаемые обновления."""
-        if not getattr(self, '_refresh_watch_active', False):
-            return
-        if not self._refresh_watch_items:
-            self._refresh_watch_active = False
-            return
-
-        mode = 'server' if self.current_mode == 'server' else 'service'
-        if mode == 'server':
-            reports = getattr(self, 'pbirs_reports', []) or []
-            status_map = {r.get('Id'): r.get('LastStatus', '') for r in reports}
-            def is_progress(st):
-                return 'refreshing' in (st or '').lower()
-        else:
-            datasets = getattr(self, 'datasets', []) or []
-            status_map = {d.get('id'): d.get('status', '') for d in datasets}
-            def is_progress(st):
-                s = (st or '').lower()
-                return ('unknown' in s or 'in progress' in s or 'refreshing' in s)
-
-        remaining = []
-        for w in list(self._refresh_watch_items):
-            if w.get('mode') != mode:
-                remaining.append(w)
-                continue
-            st = status_map.get(w.get('id'), '')
-            if is_progress(st):
-                remaining.append(w)
-            else:
-                self._refresh_watch_completed.append(
-                    (w.get('name'), st or 'Завершено')
-                )
-        self._refresh_watch_items = remaining
-
-        if remaining:
-            return
-
-        # Все завершены — показываем popup (если включено)
-        if getattr(self, 'refresh_result_popup_enabled', True):
-            lines = ["Результаты обновления:"]
-            for name, st in self._refresh_watch_completed:
-                lines.append(f"• {name}: {st}")
-            try:
-                from PyQt5.QtWidgets import QMessageBox
-                QMessageBox.information(
-                    self, "Обновление завершено", "\n".join(lines)
-                )
-            except Exception as e:
-                logger.error("Не удалось показать popup: %s", e)
-
-        # Останавливаем автообновление, если оно было запущено этим наблюдением
-        if getattr(self, '_refresh_watch_auto_started', False):
-            if getattr(self, 'auto_refresh_enabled', False):
-                try:
-                    self.update_timer.stop()
-                    self.auto_refresh_enabled = False
-                except Exception:
-                    pass
-            self._refresh_watch_auto_started = False
-            if hasattr(self, 'start_monitor_btn'):
-                self.start_monitor_btn.setEnabled(True)
-            if hasattr(self, 'stop_monitor_btn'):
-                self.stop_monitor_btn.setEnabled(False)
-
-        self._refresh_watch_active = False
-        self._refresh_watch_items = []
-        self._refresh_watch_completed = []
-
     def refresh_data(self):
         """Обновление данных."""
         return self.data_loading_methods.refresh_data()
@@ -2009,6 +1901,19 @@ class PowerBIMonitorUI(QMainWindow):
         except Exception:
             if hasattr(self, 'status_bar'):
                 self.status_bar.showMessage(text, timeout_ms)
+
+    def update_workflow_step(self):
+        """Обновляет подсказку текущего шага работы в верхней панели."""
+        label = getattr(self, 'workflow_label', None)
+        if label is None:
+            return
+        if not getattr(self, '_connected', False):
+            text = "Шаг 1: подключитесь к облаку или серверу"
+        elif getattr(self, 'current_dataset', None) or getattr(self, 'current_pbirs_report', None):
+            text = "Шаг 3: выберите действие — обновить, скачать, документация"
+        else:
+            text = "Шаг 2: выберите рабочую область или отчёт"
+        label.setText(text)
 
     def toggle_logs_panel(self):
         """Разворачивает или сворачивает панель логов."""

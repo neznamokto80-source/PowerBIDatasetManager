@@ -30,6 +30,8 @@ from PyQt5.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
+    QPushButton,
     QTabWidget,
     QTextBrowser,
     QTextEdit,
@@ -254,9 +256,15 @@ class HelpDialog(QDialog):
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(10)
 
+        header = QHBoxLayout()
         title = QLabel(f"Справка — {APP_NAME} {APP_VERSION}")
         title.setObjectName("section_title")
-        layout.addWidget(title)
+        header.addWidget(title, 1)
+        self.update_btn = QPushButton("Проверить обновления")
+        self.update_btn.setObjectName("secondary")
+        self.update_btn.clicked.connect(self._check_updates)
+        header.addWidget(self.update_btn)
+        layout.addLayout(header)
 
         note = QLabel(
             f"Руководство, документы проекта и сведения о разработчике. "
@@ -291,6 +299,43 @@ class HelpDialog(QDialog):
         self._show_file(self.readme_text, README_FILE)
         self._show_file(self.changelog_text, CHANGELOG_FILE)
         self._show_file(self.pbirs_text, PBIRS_GUIDE_FILE)
+
+    def _check_updates(self) -> None:
+        """Проверяет новую версию на GitHub в фоновом потоке."""
+        from src.utils.background import run_in_background
+        from src.utils.update_checker import check_latest_release, is_newer
+
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Проверка…")
+
+        def reset_button():
+            self.update_btn.setEnabled(True)
+            self.update_btn.setText("Проверить обновления")
+
+        def done(info):
+            reset_button()
+            tag = info.get('tag', '')
+            url = info.get('url', REPOSITORY_URL)
+            if is_newer(tag, APP_VERSION):
+                QMessageBox.information(
+                    self, "Обновления",
+                    f"Доступна новая версия {tag}.\nТекущая версия: {APP_VERSION}.\n"
+                    f"Страница загрузки: {url}"
+                )
+            else:
+                QMessageBox.information(
+                    self, "Обновления",
+                    f"Установлена последняя версия {APP_VERSION}."
+                )
+
+        def fail(error):
+            reset_button()
+            QMessageBox.warning(
+                self, "Обновления",
+                f"Не удалось проверить обновления:\n{error}"
+            )
+
+        run_in_background(self, check_latest_release, done, fail)
 
     def _create_browser(self) -> QTextBrowser:
         browser = QTextBrowser()

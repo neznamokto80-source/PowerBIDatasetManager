@@ -15,6 +15,8 @@ from azure.identity import InteractiveBrowserCredential, AzureCliCredential
 import dateutil.parser
 from typing import Optional, Dict, Any, List, Union
 
+from src.utils.http_retry import request_with_retry
+
 logger = logging.getLogger(__name__)
 
 
@@ -42,6 +44,18 @@ class PowerBIClient:
         self.debug_data_path = debug_data_path
         if self.debug_data_path:
             os.makedirs(self.debug_data_path, exist_ok=True)
+        # Ограничение частоты запросов при частом мониторинге
+        self.min_request_interval = 0.2
+        self._last_request_at = 0.0
+
+    def _throttle(self):
+        """Выдерживает минимальную паузу между запросами."""
+        if self.min_request_interval <= 0:
+            return
+        wait = self.min_request_interval - (time.monotonic() - self._last_request_at)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_request_at = time.monotonic()
 
     def _save_raw_data(self, url: str, method: str, data: Union[Dict, List], status_code: int):
         """
@@ -211,14 +225,11 @@ class PowerBIClient:
         if body is not None:
             logger.debug(f"Тело запроса: {body}")
         
+        self._throttle()
         try:
-            response = self.session.request(
-                method,
-                url,
-                headers=headers,
-                json=body,
-                params=params,
-                timeout=timeout
+            response = request_with_retry(
+                self.session, method, url,
+                headers=headers, json=body, params=params, timeout=timeout,
             )
         except requests.exceptions.RequestException as e:
             raise APIRequestError(f"Ошибка сети при запросе к {url}: {e}", status_code=None) from e
@@ -322,9 +333,9 @@ class PowerBIClient:
         url = f"{self.POWER_BI_API_BASE}/groups/{workspace_id}/reports/{report_id}/Export"
         logger.info(f"Экспорт отчёта {report_id} в PBIX (workspace {workspace_id})")
         try:
-            response = self.session.get(
-                url, headers=headers,
-                params={"preferClientRouting": "true"}, timeout=timeout
+            response = request_with_retry(
+                self.session, "GET", url, headers=headers,
+                params={"preferClientRouting": "true"}, timeout=timeout,
             )
             # Асинхронный режим для больших файлов: 202 и Location
             attempts = 0

@@ -947,6 +947,13 @@ class UIPanels:
         self.main.history_dataset_label.setObjectName("subtitle")
         header_layout.addWidget(caption)
         header_layout.addWidget(self.main.history_dataset_label, 1)
+        export_btn = QPushButton("Экспорт истории в CSV")
+        export_btn.setObjectName("secondary")
+        export_btn.setToolTip(
+            "Сохранить локальные результаты обновлений в файл CSV"
+        )
+        export_btn.clicked.connect(self.main.export_refresh_history)
+        header_layout.addWidget(export_btn)
         layout.addLayout(header_layout)
         
         self.main.history_table = QTableWidget()

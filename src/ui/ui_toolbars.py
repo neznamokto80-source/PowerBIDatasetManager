@@ -118,6 +118,14 @@ class UIToolbars:
         layout.addWidget(refresh_btn)
         self.main.action_buttons.append(refresh_btn)
 
+        # Подсказка текущего шага работы
+        self.main.workflow_label = QLabel("Шаг 1: подключитесь к облаку или серверу")
+        self.main.workflow_label.setObjectName("subtitle")
+        self.main.workflow_label.setToolTip(
+            "Порядок работы: подключение → выбор → действие"
+        )
+        layout.addWidget(self.main.workflow_label)
+
         # Растягиваемое пространство между левыми и правыми кнопками
         layout.addStretch()
 

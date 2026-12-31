@@ -12,7 +12,31 @@ import logging
 import os
 import tempfile
 
+from src.utils.secrets import protect, unprotect
+
 logger = logging.getLogger(__name__)
+
+# Секретные поля: шифруются при записи на диск (Windows DPAPI).
+SECRET_FIELDS = (('telegram', 'bot_token'), ('email', 'password'))
+
+
+def protect_secrets(data: dict) -> dict:
+    """Возвращает копию словаря с зашифрованными секретами."""
+    result = copy.deepcopy(data)
+    for section_name, key in SECRET_FIELDS:
+        section = result.get(section_name)
+        if isinstance(section, dict) and section.get(key):
+            section[key] = protect(str(section[key]))
+    return result
+
+
+def unprotect_secrets(data: dict) -> dict:
+    """Расшифровывает секреты в словаре на месте и возвращает его."""
+    for section_name, key in SECRET_FIELDS:
+        section = data.get(section_name)
+        if isinstance(section, dict) and section.get(key):
+            section[key] = unprotect(str(section[key]))
+    return data
 
 DEFAULT_SETTINGS = {
     "theme": None,  # None = тема по умолчанию из themes.py
@@ -99,7 +123,7 @@ class SettingsManager:
             try:
                 with open(path, 'r', encoding='utf-8') as f:
                     stored = json.load(f)
-                data = _deep_merge(DEFAULT_SETTINGS, stored)
+                data = unprotect_secrets(_deep_merge(DEFAULT_SETTINGS, stored))
             except Exception as e:
                 logger.warning("Не удалось прочитать настройки %s: %s", path, e)
         self._data = data
@@ -111,8 +135,9 @@ class SettingsManager:
         try:
             os.makedirs(directory, exist_ok=True)
             tmp_fd, tmp_path = tempfile.mkstemp(dir=directory, suffix='.tmp')
+            payload = protect_secrets(self._data)
             with os.fdopen(tmp_fd, 'w', encoding='utf-8') as f:
-                json.dump(self._data, f, ensure_ascii=False, indent=2)
+                json.dump(payload, f, ensure_ascii=False, indent=2)
             os.replace(tmp_path, path)
             logger.info("Настройки сохранены: %s", path)
             return True

@@ -127,6 +127,8 @@ class UIOperations:
         if hasattr(self.main_window, 'connect_btn'):
             self.main_window.connect_btn.setText("Подключить")
             self.main_window.connect_btn.setEnabled(True)
+        if hasattr(self.main_window, 'update_workflow_step'):
+            self.main_window.update_workflow_step()
     
     def update_ui_for_connected_state(self):
         """Обновляет UI для состояния 'подключено'."""
@@ -195,6 +197,8 @@ class UIOperations:
         # Обновляем статус
         self.main_window.status_bar.showMessage("Подключено", 3000)
         self.main_window.log_message("UI обновлен для состояния 'подключено'")
+        if hasattr(self.main_window, 'update_workflow_step'):
+            self.main_window.update_workflow_step()
     
     def log_message(self, message: str):
         """Добавляет сообщение в лог через стандартный логгер."""
@@ -1431,11 +1435,11 @@ class UIOperations:
             client.execute_cache_refresh_plan(plan_id)
             self.main_window.log_message(f"✓ Расписание '{plan_name}' запущено на выполнение")
 
-            if hasattr(self.main_window, 'start_refresh_watch') and getattr(self.main_window, 'current_pbirs_report', None):
+            report = getattr(self.main_window, 'current_pbirs_report', None)
+            if report:
                 self.main_window.start_refresh_watch([{
-                    'mode': 'server',
-                    'id': self.main_window.current_pbirs_report.get('Id'),
-                    'name': self.main_window.current_pbirs_report.get('Name', plan_name),
+                    'id': report.get('Id'),
+                    'name': report.get('Name', plan_name),
                 }])
 
             # Обновляем данные через 1 секунду

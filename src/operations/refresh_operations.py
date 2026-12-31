@@ -345,12 +345,10 @@ class RefreshOperations:
             self.main_window.status_bar.showMessage("Обновление запущено", 3000)
             
             # Наблюдение за результатом обновления (автообновление + popup)
-            if hasattr(self.main_window, 'start_refresh_watch'):
-                self.main_window.start_refresh_watch([{
-                    'mode': 'service',
-                    'id': dataset_id,
-                    'name': dataset_name,
-                }])
+            self.main_window.start_refresh_watch([{
+                'id': dataset_id,
+                'name': dataset_name,
+            }])
             
             # Обновляем данные через несколько секунд
             QTimer.singleShot(5000, self.main_window.refresh_data)
@@ -481,15 +479,10 @@ class RefreshOperations:
                 errors.append(f"{dataset_name}: {str(e)}")
         
         # Наблюдение за результатом обновления (автообновление + popup)
-        if hasattr(self.main_window, 'start_refresh_watch') and success > 0:
-            watched = []
-            for dataset in datasets:
-                watched.append({
-                    'mode': 'service',
-                    'id': dataset.get('id'),
-                    'name': dataset.get('name', dataset.get('id')),
-                })
-            self.main_window.start_refresh_watch(watched)
+        if success > 0:
+            self.main_window.start_refresh_watch([
+                {'id': d.get('id'), 'name': d.get('name')} for d in datasets
+            ])
 
         # Итоговое сообщение
         if errors:
